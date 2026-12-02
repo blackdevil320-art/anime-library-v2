@@ -23,6 +23,10 @@ const ICONS = {
   search: `<svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5" stroke-linecap="round"/></svg>`,
   shuffle: `<svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 3h5v5M21 3l-7 7M8 21H3v-5M3 21l7-7M21 16v5h-5M14 14l7 7M3 8V3h5M10 10 3 3"/></svg>`,
   menu: `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>`,
+  home: `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 10.5 12 4l8 6.5V20a1 1 0 0 1-1 1h-4.5v-6h-5v6H5a1 1 0 0 1-1-1v-9.5Z"/></svg>`,
+  browse: `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8.2"/><path d="m14.6 9.4-1.5 3.7-3.7 1.5 1.5-3.7 3.7-1.5Z"/></svg>`,
+  shelf: `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 4h12v16.5l-6-3.8-6 3.8V4Z"/></svg>`,
+  downloads: `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v10.5m0 0 4-4m-4 4-4-4M5 20h14"/></svg>`,
 };
 
 let initialized = false;
@@ -36,12 +40,18 @@ function headerHTML() {
           <span class="brand__word">ANIME <em>LIBRARY</em></span>
         </a>
         <nav class="nav" id="site-nav" aria-label="Main navigation">
-          <a class="nav__link" href="index.html" data-nav="home">Home</a>
-          <a class="nav__link" href="browse.html" data-nav="browse">Browse</a>
-          <a class="nav__link" href="watchlist.html" data-nav="shelf">
-            My Shelf <span class="nav__badge" data-shelf-count hidden>0</span>
+          <a class="nav__link" href="index.html" data-nav="home">
+            <span class="nav__icon">${ICONS.home}</span>Home
           </a>
-          <a class="nav__link" href="telegram-feed.html" data-nav="telegram">Downloads</a>
+          <a class="nav__link" href="browse.html" data-nav="browse">
+            <span class="nav__icon">${ICONS.browse}</span>Browse
+          </a>
+          <a class="nav__link" href="watchlist.html" data-nav="shelf">
+            <span class="nav__icon">${ICONS.shelf}</span>My Shelf <span class="nav__badge" data-shelf-count hidden>0</span>
+          </a>
+          <a class="nav__link" href="telegram-feed.html" data-nav="telegram">
+            <span class="nav__icon">${ICONS.downloads}</span>Downloads
+          </a>
         </nav>
         <div class="header__actions">
           <button class="icon-btn" type="button" data-random aria-label="Surprise me — random anime" title="Surprise me">

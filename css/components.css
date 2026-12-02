@@ -277,6 +277,34 @@
   transition: color var(--dur) var(--ease);
 }
 
+.nav__icon {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 24px;
+  height: 24px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 7px;
+  background: rgba(255, 255, 255, 0.045);
+  color: var(--text-muted);
+  transition:
+    color var(--dur) var(--ease),
+    background-color var(--dur) var(--ease),
+    border-color var(--dur) var(--ease),
+    transform var(--dur) var(--ease);
+}
+
+.nav__link:hover .nav__icon,
+.nav__link.is-active .nav__icon {
+  color: var(--gold-bright);
+  background: rgba(77, 141, 255, 0.18);
+  border-color: rgba(77, 141, 255, 0.34);
+}
+
+.nav__link:hover .nav__icon {
+  transform: translateY(-1px);
+}
+
 .nav__link:hover {
   color: var(--text);
 }
