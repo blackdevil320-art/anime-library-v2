@@ -1,0 +1,21 @@
+{
+  "name": "telegram-anime-bot",
+  "description": "Private-upload Telegram bot; public downloads for owned/permitted files only. No copyrighted anime episodes.",
+  "stack": "heroku-24",
+  "buildpacks": [
+    { "url": "heroku/nodejs" }
+  ],
+  "env": {
+    "TELEGRAM_BOT_TOKEN": { "description": "Telegram bot token. Secret; set in Heroku, never commit.", "required": true },
+    "TELEGRAM_OWNER_ID": { "description": "Numeric owner id allowed to upload.", "required": true, "value": "7052452966" },
+    "TELEGRAM_WEBHOOK_SECRET": { "description": "Random secret for x-telegram-bot-api-secret-token.", "required": true },
+    "BOT_MODE": { "description": "webhook recommended on Heroku.", "value": "webhook" },
+    "PUBLIC_BASE_URL": { "description": "https://your-app.herokuapp.com", "required": true },
+    "WEBHOOK_URL": { "description": "https://your-app.herokuapp.com/telegram/webhook", "required": false },
+    "UPLOAD_DIR": { "description": "WARNING: Heroku dyno FS is ephemeral. Use object storage/persistent add-on for production.", "value": "./data/uploads" },
+    "METADATA_PATH": { "description": "WARNING: ephemeral on Heroku.", "value": "./data/files.json" },
+    "SITE_DIR": { "value": "./site" },
+    "STORE_CAPTION": { "value": "store" },
+    "MAX_FILE_BYTES": { "value": "20971520" }
+  }
+}

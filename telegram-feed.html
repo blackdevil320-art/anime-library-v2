@@ -1,0 +1,232 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Telegram Feed — Anime Library</title>
+  <meta name="description" content="Live feed of owned/permitted files uploaded to your private-upload Telegram bot. Public download; no bot token in frontend.">
+  <meta name="theme-color" content="#05070c">
+  <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Marcellus&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/tokens.css">
+  <link rel="stylesheet" href="css/base.css">
+  <link rel="stylesheet" href="css/components.css">
+  <link rel="stylesheet" href="css/pages.css">
+</head>
+<body data-page="telegram" data-bot-base="http://localhost:10000">
+  <a class="skip-link" href="#main">Skip to content</a>
+
+  <main id="main" class="container">
+    <p><a class="btn btn--ghost btn--sm" href="index.html">← Back to Anime Library</a></p>
+    <header class="page-head">
+      <p class="eyebrow">Telegram → Web</p>
+      <h1 class="page-title">Telegram Feed</h1>
+      <p class="page-lede">
+        Private-upload Telegram bot; public downloads for files you own or may distribute.
+        One title can have several quality and audio variants. Updates when the owner posts a
+        <code>store</code> message. No bot token in frontend.
+      </p>
+      <p class="info-note">
+        Set your bot URL once with <code>?bot=https://your-bot.onrender.com</code> (saved in this browser),
+        or set <code>data-bot-base</code> on <code>&lt;body&gt;</code>.
+        Upload syntax: <code>store Title | 1080p | Japanese</code>.
+        Only owned/permitted files. <strong>No copyrighted anime episodes.</strong>
+      </p>
+      <div class="feed-actions">
+        <a id="upload-link" class="btn btn--gold btn--sm" href="#" target="_blank" rel="noopener" hidden>Upload via Telegram</a>
+        <span id="upload-note" class="info-note" hidden>Owner only · caption <code>store Title | 1080p | Japanese</code></span>
+      </div>
+    </header>
+
+    <p id="feed-status" class="info-note">Loading…</p>
+    <ul id="feed-list" class="shelf-list download-list"></ul>
+    <div id="feed-empty" class="empty-state" hidden><h2>No files yet</h2><p>Message your bot in private with a file + caption <code>store</code>.</p></div>
+  </main>
+
+  <script type="module">
+    const params = new URLSearchParams(location.search);
+    const botParam = params.get("bot");
+    let storedBase = "";
+    try { storedBase = localStorage.getItem("telegramBotBase") || ""; } catch { /* storage blocked */ }
+
+    function normalizeBase(value) {
+      try {
+        const url = new URL(String(value || "").trim());
+        if (url.protocol !== "http:" && url.protocol !== "https:") return "";
+        return url.href.replace(/\/+$/, "");
+      } catch {
+        return "";
+      }
+    }
+
+    const base = normalizeBase(botParam || storedBase || document.body.dataset.botBase || "");
+    if (botParam && base) {
+      try { localStorage.setItem("telegramBotBase", base); } catch { /* storage blocked */ }
+    }
+
+    const statusEl = document.getElementById("feed-status");
+    const listEl = document.getElementById("feed-list");
+    const emptyEl = document.getElementById("feed-empty");
+    const uploadLink = document.getElementById("upload-link");
+    const uploadNote = document.getElementById("upload-note");
+
+    const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({
+      "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"
+    }[c]));
+
+    const QUALITY_RANK = {
+      "2160p": 2160,
+      "1440p": 1440,
+      "1080p": 1080,
+      "720p": 720,
+      "480p": 480,
+      "360p": 360,
+      "240p": 240,
+    };
+
+    function qualityRank(value) {
+      return QUALITY_RANK[String(value || "").toLowerCase()] || 0;
+    }
+
+    function formatBytes(bytes) {
+      const value = Number(bytes || 0);
+      if (!Number.isFinite(value) || value <= 0) return "—";
+      const units = ["B", "KB", "MB", "GB", "TB"];
+      let index = 0;
+      let size = value;
+      while (size >= 1024 && index < units.length - 1) {
+        size /= 1024;
+        index += 1;
+      }
+      return `${size.toFixed(size >= 10 || index === 0 ? 0 : 1)} ${units[index]}`;
+    }
+
+    function formatDate(value) {
+      const date = new Date(value);
+      return Number.isNaN(date.getTime())
+        ? ""
+        : date.toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" });
+    }
+
+    function downloadUrl(item) {
+      const path = String(item.downloadPath || "");
+      if (/^https?:\/\//i.test(path)) return path;
+      return `${base}${path.startsWith("/") ? "" : "/"}${path}`;
+    }
+
+    function groupItems(items) {
+      const groups = new Map();
+      for (const item of items) {
+        const key = String(item.groupKey || item.animeName || item.originalName || "untitled")
+          .trim()
+          .toLowerCase()
+          .replace(/\s+/g, " ");
+        if (!groups.has(key)) {
+          groups.set(key, {
+            title: item.animeName || item.originalName || "Untitled",
+            variants: [],
+            updatedAt: item.createdAt || "",
+          });
+        }
+        const group = groups.get(key);
+        group.variants.push(item);
+        if (String(item.createdAt || "") > String(group.updatedAt || "")) {
+          group.updatedAt = item.createdAt;
+        }
+      }
+
+      const result = [...groups.values()];
+      for (const group of result) {
+        group.variants.sort((a, b) =>
+          qualityRank(b.quality) - qualityRank(a.quality) ||
+          String(a.audio || "").localeCompare(String(b.audio || "")) ||
+          String(b.createdAt || "").localeCompare(String(a.createdAt || ""))
+        );
+      }
+      result.sort((a, b) => String(b.updatedAt || "").localeCompare(String(a.updatedAt || "")));
+      return result;
+    }
+
+    function render(list) {
+      const items = Array.isArray(list) ? list : [];
+      const groups = groupItems(items);
+      statusEl.textContent =
+        `${items.length} file${items.length === 1 ? "" : "s"} · ` +
+        `${groups.length} title${groups.length === 1 ? "" : "s"}`;
+      emptyEl.hidden = items.length !== 0;
+
+      listEl.innerHTML = groups.map((group) => {
+        const options = group.variants.map((item, index) => `
+          <a class="download-option${index === 0 ? " download-option--best" : ""}" href="${esc(downloadUrl(item))}" download>
+            <span class="download-option__quality">${esc(item.quality || "Original")}</span>
+            <span class="download-option__audio">${esc(item.audio || "Original audio")}</span>
+            <span class="download-option__size">${esc(formatBytes(item.size))}</span>
+            <span class="download-option__cta">Download ↓</span>
+          </a>`).join("");
+
+        const updated = formatDate(group.updatedAt);
+        return `
+          <li class="shelf-item download-group">
+            <div class="shelf-item__body">
+              <div class="shelf-item__top">
+                <h2 class="shelf-item__title">${esc(group.title)}</h2>
+                <span class="chip chip--gold">${group.variants.length} option${group.variants.length === 1 ? "" : "s"}</span>
+              </div>
+              ${updated ? `<p class="shelf-item__meta">Updated ${esc(updated)}</p>` : ""}
+              <div class="download-options">${options}</div>
+            </div>
+          </li>`;
+      }).join("");
+    }
+
+    async function refresh() {
+      if (!base) {
+        statusEl.textContent = "Set your bot URL with ?bot=https://your-bot.onrender.com to load downloads.";
+        emptyEl.hidden = true;
+        return;
+      }
+      try {
+        const res = await fetch(`${base}/data.json`, { cache: "no-store" });
+        if (!res.ok) throw new Error(`status ${res.status}`);
+        render(await res.json());
+      } catch (error) {
+        statusEl.textContent = `Couldn't load feed: ${error.message}`;
+      }
+    }
+
+    async function loadBotInfo() {
+      if (!base) return;
+      try {
+        const res = await fetch(`${base}/bot.json`, { cache: "no-store" });
+        if (!res.ok) return;
+        const info = await res.json();
+        const uploadUrl = normalizeBase(info.uploadUrl || "");
+        if (!uploadUrl) return;
+        uploadLink.href = uploadUrl;
+        uploadLink.hidden = false;
+        uploadNote.hidden = false;
+      } catch {
+        /* older bot without /bot.json: keep the upload option hidden */
+      }
+    }
+
+    await Promise.all([refresh(), loadBotInfo()]);
+
+    if (base) {
+      // Live refresh. No secrets sent to frontend. Prefer WebSocket; fall back to SSE.
+      try {
+        const wsBase = base.replace(/^http/, base.startsWith("https") ? "wss" : "ws");
+        const ws = new WebSocket(`${wsBase}/ws`);
+        ws.onmessage = () => refresh();
+      } catch { /* ignore */ }
+
+      try {
+        const es = new EventSource(`${base}/events`);
+        es.addEventListener("update", () => refresh());
+      } catch { /* ignore */ }
+    }
+  </script>
+</body>
+</html>

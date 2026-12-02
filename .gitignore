@@ -1,0 +1,15 @@
+node_modules/
+.env
+.env.local
+.DS_Store
+Thumbs.db
+*.log
+
+# Telegram bot runtime
+data/
+site/
+telegram-anime-bot/data/
+telegram-anime-bot/site/
+
+# Local generated
+dist/

@@ -1,0 +1,55 @@
+:root {
+  /* Palette: navy blue + black. */
+  --bg: #05070c;
+  --bg-soft: #070b14;
+  --surface: #0b1020;
+  --surface-2: #0f1730;
+  --surface-3: #16203c;
+  --line: rgba(77, 141, 255, 0.18);
+  --line-strong: rgba(77, 141, 255, 0.32);
+  /* Accent tokens kept for compatibility; values are navy blue. */
+  --gold: #4d8dff;
+  --gold-bright: #9ec1ff;
+  --gold-deep: #245bd6;
+  --grad-gold: linear-gradient(135deg, #9ec1ff 0%, #4d8dff 45%, #245bd6 100%);
+  --text: #f4f0e6;
+  --text-muted: #a8a294;
+  --text-dim: #8c8478;
+  --danger: #e55353;
+  --success: #63c48e;
+
+  /* Shadows */
+  --shadow-lg: 0 30px 80px rgba(0, 0, 0, 0.55);
+  --shadow-md: 0 14px 40px rgba(0, 0, 0, 0.45);
+  --shadow-gold: 0 10px 40px rgba(77, 141, 255, 0.18);
+
+  /* Type */
+  --font-display: "Marcellus", "Times New Roman", serif;
+  --font-body: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --fs-xs: 0.72rem;
+  --fs-sm: 0.82rem;
+  --fs-base: 0.95rem;
+  --fs-md: 1.05rem;
+  --fs-lg: clamp(1.2rem, 1.6vw, 1.45rem);
+  --fs-xl: clamp(1.6rem, 2.6vw, 2.2rem);
+  --fs-2xl: clamp(2.1rem, 4.2vw, 3.4rem);
+  --fs-hero: clamp(2.3rem, 5.4vw, 4.4rem);
+
+  /* Layout */
+  --container: 1440px;
+  --gutter: clamp(1rem, 3vw, 2.5rem);
+  --header-h: 72px;
+  --radius-sm: 8px;
+  --radius: 14px;
+  --radius-lg: 22px;
+  --radius-pill: 999px;
+
+  /* Motion */
+  --ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --dur: 240ms;
+
+  /* Layers */
+  --z-header: 50;
+  --z-overlay: 100;
+  --z-toast: 200;
+}

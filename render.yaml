@@ -1,0 +1,43 @@
+# Render Blueprint for the Telegram bot (monorepo root).
+# The bot itself lives in telegram-anime-bot/.
+#
+# Deploy: Render Dashboard -> New -> Blueprint -> select this repo.
+# Then set the three secrets (token, owner id, webhook secret) when prompted.
+#
+# NOTE: `plan: 0.5c-512mb` is used because free instances cannot attach a
+# persistent disk. Uploads are lost on restart without one.
+services:
+  - type: web
+    name: telegram-anime-bot
+    runtime: node
+    plan: 0.5c-512mb
+    rootDir: telegram-anime-bot
+    buildCommand: npm install
+    startCommand: npm start
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_VERSION
+        value: "20"
+      - key: BOT_MODE
+        value: webhook
+      - key: UPLOAD_DIR
+        value: /data/uploads
+      - key: METADATA_PATH
+        value: /data/files.json
+      - key: SITE_DIR
+        value: ./site
+      - key: STORE_CAPTION
+        value: store
+      - key: MAX_FILE_BYTES
+        value: "20971520"
+      # Secrets: set these in the Render dashboard. Never commit real values.
+      - key: TELEGRAM_BOT_TOKEN
+        sync: false
+      - key: TELEGRAM_OWNER_ID
+        sync: false
+      - key: TELEGRAM_WEBHOOK_SECRET
+        sync: false
+    disk:
+      name: telegram-data
+      mountPath: /data
+      sizeGB: 1

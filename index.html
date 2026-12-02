@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Anime Library — Discover Anime</title>
+  <meta name="description" content="Anime Library is a cinematic anime discovery site. Browse trending and top-rated series, watch official trailers, and find where to stream legally.">
+  <meta name="theme-color" content="#05070c">
+  <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="preconnect" href="https://s4.anilist.co" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Marcellus&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/tokens.css">
+  <link rel="stylesheet" href="css/base.css">
+  <link rel="stylesheet" href="css/components.css">
+  <link rel="stylesheet" href="css/pages.css">
+</head>
+<body data-page="home">
+  <a class="skip-link" href="#main">Skip to content</a>
+
+  <main id="main">
+    <section class="hero" id="hero" aria-label="Featured anime"></section>
+
+    <div class="container home-shelves" id="home-shelves"></div>
+
+    <section class="container cta-band">
+      <div>
+        <p class="eyebrow">Can't decide?</p>
+        <h2>Let the library pick for you.</h2>
+        <p>One click opens a random popular title. You might find your next favorite.</p>
+      </div>
+      <button class="btn btn--gold" type="button" data-random>Surprise me</button>
+    </section>
+  </main>
+
+  <script type="module" src="js/home.js"></script>
+</body>
+</html>

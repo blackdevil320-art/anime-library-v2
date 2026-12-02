@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>My Shelf — Anime Library</title>
+  <meta name="description" content="Track the anime you're watching, plan what's next, and keep episode progress — saved privately in your browser.">
+  <meta name="theme-color" content="#05070c">
+  <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="preconnect" href="https://s4.anilist.co" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Marcellus&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/tokens.css">
+  <link rel="stylesheet" href="css/base.css">
+  <link rel="stylesheet" href="css/components.css">
+  <link rel="stylesheet" href="css/pages.css">
+</head>
+<body data-page="shelf">
+  <a class="skip-link" href="#main">Skip to content</a>
+
+  <main id="main" class="container">
+    <header class="page-head">
+      <p class="eyebrow">Your collection</p>
+      <h1 class="page-title">My Shelf</h1>
+      <p class="page-lede">Track what you're watching, plan what's next, and keep your episode progress. Saved privately in this browser — no account needed.</p>
+    </header>
+
+    <div class="shelf-stats" id="shelf-stats"></div>
+
+    <div class="shelf-toolbar">
+      <div class="tabs" id="shelf-tabs" role="tablist" aria-label="Filter by status"></div>
+      <div class="shelf-sort">
+        <label for="shelf-sort">Sort by</label>
+        <select class="select" id="shelf-sort">
+          <option value="recent">Recently added</option>
+          <option value="title">Title A–Z</option>
+          <option value="score">Highest score</option>
+          <option value="progress">Most progress</option>
+        </select>
+        <button class="btn btn--quiet btn--sm" type="button" id="clear-shelf">Clear shelf</button>
+      </div>
+    </div>
+
+    <div class="shelf-list" id="shelf-list"></div>
+    <div id="shelf-empty" hidden></div>
+  </main>
+
+  <script type="module" src="js/watchlist.js"></script>
+</body>
+</html>

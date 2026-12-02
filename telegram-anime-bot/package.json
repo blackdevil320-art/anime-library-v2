@@ -1,0 +1,15 @@
+{
+  "name": "telegram-anime-bot",
+  "version": "1.0.0",
+  "description": "Private-upload Telegram bot that stores only owned/permitted files and publishes public download links.",
+  "type": "module",
+  "private": true,
+  "engines": {
+    "node": ">=18"
+  },
+  "scripts": {
+    "start": "node telegram-bot.mjs",
+    "dev": "node telegram-bot.mjs"
+  },
+  "dependencies": {}
+}

@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Browse — Anime Library</title>
+  <meta name="description" content="Browse the Anime Library catalog. Filter thousands of anime by genre, year, season, format, and status.">
+  <meta name="theme-color" content="#05070c">
+  <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="preconnect" href="https://s4.anilist.co" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Marcellus&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/tokens.css">
+  <link rel="stylesheet" href="css/base.css">
+  <link rel="stylesheet" href="css/components.css">
+  <link rel="stylesheet" href="css/pages.css">
+</head>
+<body data-page="browse">
+  <a class="skip-link" href="#main">Skip to content</a>
+
+  <main id="main" class="container">
+    <header class="page-head">
+      <p class="eyebrow">The catalog</p>
+      <h1 class="page-title">Browse the shelves</h1>
+      <p class="page-lede">Filter by genre, season, format, and more. Every title links to its official trailer and legal streaming options.</p>
+    </header>
+
+    <form class="filters" id="filters" role="search">
+      <label class="field field--search">
+        <span>Search</span>
+        <input class="input" type="search" id="filter-q" name="q" placeholder="Title or keyword…" autocomplete="off">
+      </label>
+      <label class="field">
+        <span>Genre</span>
+        <select class="select" id="filter-genre" name="genre">
+          <option value="">Any genre</option>
+          <option value="Action">Action</option>
+          <option value="Adventure">Adventure</option>
+          <option value="Comedy">Comedy</option>
+          <option value="Drama">Drama</option>
+          <option value="Ecchi">Ecchi</option>
+          <option value="Fantasy">Fantasy</option>
+          <option value="Horror">Horror</option>
+          <option value="Mahou Shoujo">Mahou Shoujo</option>
+          <option value="Mecha">Mecha</option>
+          <option value="Music">Music</option>
+          <option value="Mystery">Mystery</option>
+          <option value="Psychological">Psychological</option>
+          <option value="Romance">Romance</option>
+          <option value="Sci-Fi">Sci-Fi</option>
+          <option value="Slice of Life">Slice of Life</option>
+          <option value="Sports">Sports</option>
+          <option value="Supernatural">Supernatural</option>
+          <option value="Thriller">Thriller</option>
+        </select>
+      </label>
+      <label class="field">
+        <span>Year</span>
+        <select class="select" id="filter-year" name="year">
+          <option value="">Any year</option>
+        </select>
+      </label>
+      <label class="field">
+        <span>Season</span>
+        <select class="select" id="filter-season" name="season">
+          <option value="">Any season</option>
+          <option value="WINTER">Winter</option>
+          <option value="SPRING">Spring</option>
+          <option value="SUMMER">Summer</option>
+          <option value="FALL">Fall</option>
+        </select>
+      </label>
+      <label class="field">
+        <span>Format</span>
+        <select class="select" id="filter-format" name="format">
+          <option value="">Any format</option>
+          <option value="TV">TV</option>
+          <option value="MOVIE">Movie</option>
+          <option value="OVA">OVA</option>
+          <option value="ONA">ONA</option>
+          <option value="SPECIAL">Special</option>
+          <option value="TV_SHORT">TV Short</option>
+        </select>
+      </label>
+      <label class="field">
+        <span>Status</span>
+        <select class="select" id="filter-status" name="status">
+          <option value="">Any status</option>
+          <option value="RELEASING">Airing</option>
+          <option value="FINISHED">Finished</option>
+          <option value="NOT_YET_RELEASED">Upcoming</option>
+          <option value="CANCELLED">Cancelled</option>
+          <option value="HIATUS">Hiatus</option>
+        </select>
+      </label>
+      <button class="btn btn--quiet" type="reset" id="reset-filters">Reset</button>
+    </form>
+
+    <div class="filter-chips" id="filter-chips" hidden></div>
+
+    <div class="browse-toolbar">
+      <p class="result-count" id="result-count">Loading the catalog…</p>
+      <label class="toolbar-sort">
+        <span>Sort by</span>
+        <select class="select" id="sort-select">
+          <option value="popularity">Most popular</option>
+          <option value="trending">Trending</option>
+          <option value="score">Highest rated</option>
+          <option value="newest">Newest</option>
+          <option value="title">Title A–Z</option>
+          <option value="search">Best match</option>
+        </select>
+      </label>
+    </div>
+
+    <div class="media-grid browse-grid" id="browse-grid"></div>
+
+    <div class="load-more-wrap">
+      <button class="btn btn--gold" type="button" id="load-more" hidden>Load more</button>
+    </div>
+  </main>
+
+  <script type="module" src="js/browse.js"></script>
+</body>
+</html>

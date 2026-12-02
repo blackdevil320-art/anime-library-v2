@@ -1,0 +1,237 @@
+# Deploy Anime Library
+
+Two separate deployments:
+
+| Part | What it is | Where it goes |
+| --- | --- | --- |
+| Anime Library | Static HTML/CSS/JS (`index.html`, `browse.html`, `anime.html`, `watch.html`, `watchlist.html`, `telegram-feed.html`, `css/`, `js/`, `assets/`) | GitHub Pages (or any static host) |
+| `telegram-anime-bot/` | Node.js backend + Telegram webhook + public download links | Render (recommended) or Heroku |
+
+The bot is **not** part of the static site. Never put `TELEGRAM_BOT_TOKEN` in frontend code.
+
+---
+
+## 0. Before you deploy
+
+1. **Rotate the bot token.** The token was pasted in chat, so it is exposed.
+   Open `@BotFather` → `/revoke` → choose your bot → copy the **new** token.
+   Do not paste it into chat, source files, or commits.
+2. Confirm your numeric owner id: `7052452966`.
+3. Install/refresh Git + GitHub CLI (already installed on this machine):
+   - `C:\Program Files\Git\cmd\git.exe`
+   - `C:\Program Files\GitHub CLI\gh.exe`
+   - Restart the terminal if `git` / `gh` are not recognized.
+4. Create accounts: [GitHub](https://github.com), [Render](https://render.com).
+   Heroku is optional.
+
+---
+
+## 1. Push the project to GitHub
+
+Run in the project folder:
+
+```powershell
+cd "C:\Users\acer\OneDrive\Documents\Default Project"
+
+git init -b main
+git config user.name "Your Name"
+git config user.email "you@example.com"
+
+git add .
+git commit -m "Anime Library + Telegram bot"
+```
+
+Check that secrets/runtime data are **not** staged:
+
+```powershell
+git status --short
+```
+
+You should not see `.env`, `telegram-anime-bot/data/`, `telegram-anime-bot/site/`, or `node_modules/`.
+
+Log in and create the repo:
+
+```powershell
+gh auth login
+gh repo create anime-library --public --source=. --remote=origin --push
+```
+
+If `anime-library` is taken, use another name. `gh` prints the repo URL.
+
+---
+
+## 2. Deploy the static site to GitHub Pages
+
+The workflow `.github/workflows/pages.yml` publishes **only** the static files. It does not publish the bot backend.
+
+1. Open the repo on GitHub → **Settings** → **Pages**.
+2. Under **Build and deployment** → **Source**, choose **GitHub Actions**.
+3. Open the **Actions** tab → **Deploy static site to GitHub Pages** → **Run workflow** (or push a commit to `main`).
+4. Wait for the green check. The site URL is:
+
+```text
+https://<your-github-username>.github.io/anime-library/
+```
+
+Notes:
+
+- The workflow copies `index.html`, `browse.html`, `anime.html`, `watch.html`, `watchlist.html`, `telegram-feed.html`, `css/`, `js/`, and `assets/` into the Pages artifact.
+- If Pages is not enabled, the `configure-pages` step may fail. Enable it manually as above, then re-run.
+- GitHub Pages serves over HTTPS, so the AniList API and YouTube embeds work.
+- `telegram-feed.html` will show a feed error until the bot is deployed and you set its URL (step 4).
+
+---
+
+## 3. Deploy the Telegram bot to Render
+
+The root `render.yaml` is a Render Blueprint for the monorepo. It sets `rootDir: telegram-anime-bot`.
+
+1. Render Dashboard → **New** → **Blueprint**.
+2. Connect GitHub and select the `anime-library` repo.
+3. Render finds `render.yaml` at the repo root. Click **Apply**.
+4. When prompted, enter:
+   - `TELEGRAM_BOT_TOKEN` — the **rotated** token
+   - `TELEGRAM_OWNER_ID` — `7052452966`
+   - `TELEGRAM_WEBHOOK_SECRET` — a long random string
+5. Wait for the first deploy. Open:
+
+```text
+https://<your-service>.onrender.com/health
+```
+
+It should return `ok`.
+
+Generate a webhook secret in PowerShell if needed:
+
+```powershell
+[guid]::NewGuid().ToString("N") + [guid]::NewGuid().ToString("N")
+```
+
+What `render.yaml` does:
+
+- Node runtime, `npm install`, `npm start`
+- `BOT_MODE=webhook`
+- Persistent disk mounted at `/data`
+- `UPLOAD_DIR=/data/uploads`, `METADATA_PATH=/data/files.json`
+- `SITE_DIR=./site` (regenerated)
+- Health check `/health`
+
+`PUBLIC_BASE_URL` is optional. If it is not set, the bot uses Render's `RENDER_EXTERNAL_URL` automatically, and sets the Telegram webhook on startup.
+
+> **Cost note:** `plan: 0.5c-512mb` is required for a persistent disk. Render free web services do not support disks, so uploaded files disappear on restart/sleep. If you switch to `free`, remove the `disk` block and accept ephemeral storage.
+
+### Render checklist
+
+- [ ] `/health` returns `ok`
+- [ ] Render logs show the webhook was set
+- [ ] `https://<service>.onrender.com/` loads the generated download list
+- [ ] `https://<service>.onrender.com/data.json` returns JSON
+- [ ] A private `store` upload works and the file survives a restart (disk attached)
+
+---
+
+## 4. Connect the website to the bot
+
+Open the Pages site with your bot URL once:
+
+```text
+https://<your-github-username>.github.io/anime-library/telegram-feed.html?bot=https://<your-service>.onrender.com
+```
+
+The page saves the bot URL in `localStorage`, so you only need the query parameter once. It then:
+
+- fetches `/data.json`
+- listens on `WS /ws` and `GET /events` for live updates
+- groups files by title and shows every quality/audio download option
+- links downloads to `/download/<id>` (friendly `Title [1080p] [Japanese].ext` filename)
+- shows an **Upload via Telegram** button (from `/bot.json`) that opens your bot's private chat
+
+The bot sends `Access-Control-Allow-Origin: *` by default. To restrict it, set `CORS_ORIGIN` on Render to your Pages origin, for example:
+
+```text
+https://<your-github-username>.github.io
+```
+
+---
+
+## 5. Test the bot
+
+1. Open a **private chat** with your bot.
+2. Send a file **you own or have permission to distribute**, with caption:
+
+```text
+store Test file | 1080p | Japanese
+```
+
+3. The bot replies with a public download link.
+4. Send another file with the same title and a different quality/audio tag:
+
+```text
+store Test file | 720p | English Dub
+```
+
+5. Check `/data.json` and the feed page; both should show one title with two download options.
+6. Click a download option and confirm the file downloads with a friendly filename.
+7. Confirm the **Upload via Telegram** button appears on the feed (it needs `/bot.json`, which uses `getMe`). If it is missing, check the Render logs for the bot username warning.
+
+Quality tags: `2160p`/`4k`, `1440p`/`2k`, `1080p`, `720p`, `480p`, `360p`, `240p`. The bot does **not** transcode or mux audio; tags are labels, and each upload is a separate file. For multi-audio, upload a file that already has multiple tracks and tag it `Multi Audio`.
+
+You can also send several files as one Telegram album; a `store` caption on any item applies to the whole album. Quality/audio missing from the caption are inferred from filenames (`Naruto 1080p.mkv`, `Naruto 720p English Dub.mkv`). For mixed-quality albums, leave quality/audio out of the album caption or caption each item.
+
+Only `TELEGRAM_OWNER_ID` can upload. Messages without a caption starting with `store` are ignored.
+
+**Do not upload copyrighted anime episodes.** Only upload files you own or may distribute. Public download links are public.
+
+---
+
+## 6. Optional: Heroku
+
+Heroku has no free tier and its filesystem is ephemeral. Use it only if you already have a paid app.
+
+From the project root:
+
+```powershell
+heroku create <your-app-name>
+heroku config:set TELEGRAM_BOT_TOKEN="<rotated-token>"
+heroku config:set TELEGRAM_OWNER_ID="7052452966"
+heroku config:set TELEGRAM_WEBHOOK_SECRET="<long-random-string>"
+heroku config:set BOT_MODE="webhook"
+heroku config:set PUBLIC_BASE_URL="https://<your-app-name>.herokuapp.com"
+heroku config:set WEBHOOK_URL="https://<your-app-name>.herokuapp.com/telegram/webhook"
+
+git subtree push --prefix telegram-anime-bot heroku main
+```
+
+`git subtree push` sends only `telegram-anime-bot/`, so Heroku finds its `Procfile` and `package.json`.
+
+Heroku notes:
+
+- `Procfile`: `web: npm start`
+- `app.json` contains the env names; secrets stay in Heroku config.
+- **Dyno storage is ephemeral.** `data/` and `site/` reset on restart/redeploy. For durable downloads, use S3/R2 or a persistent add-on and change the storage code.
+- Webhook requires public HTTPS at `/telegram/webhook`.
+
+---
+
+## 7. Troubleshooting
+
+| Problem | Fix |
+| --- | --- |
+| `git` / `gh` / `npm` not recognized | Restart the terminal, or call the full path, e.g. `& "C:\Program Files\Git\cmd\git.exe" --version` |
+| Pages workflow fails at `configure-pages` | Settings → Pages → Source: **GitHub Actions**, then re-run |
+| Render build fails | Check `rootDir: telegram-anime-bot` and the build logs. `npm install` has no dependencies, so failures are usually config/path issues. |
+| Webhook not set | Check `PUBLIC_BASE_URL` / `RENDER_EXTERNAL_URL` in Render logs; HTTPS is required |
+| `409 Conflict: webhook is active` | The bot is switching modes. Stop polling, or call `deleteWebhook` before polling |
+| Uploads disappear after restart | Persistent disk is missing or the service is on a free plan |
+| Feed shows `Couldn't load feed` | Bot URL is wrong, bot is asleep, or CORS blocks the origin. Open `/data.json` directly first. |
+| Token leaked | `@BotFather` → `/revoke`; update `TELEGRAM_BOT_TOKEN` on Render; never commit it |
+
+---
+
+## 8. Security / legal
+
+- Never commit `.env` or real secrets. `.gitignore` covers `.env`, `data/`, `site/`, and `node_modules/`.
+- The bot token is server-side only. It is never sent to the browser.
+- Public downloads are public. Do not use this for sensitive/private files without adding authentication and private storage.
+- Only upload files you own or have permission to distribute.
+- **No copyrighted anime episodes.** The Anime Library only links to official trailers and legal streaming services.

@@ -1,0 +1,38 @@
+services:
+  - type: web
+    name: telegram-anime-bot
+    runtime: node
+    plan: 0.5c-512mb
+    buildCommand: npm install
+    startCommand: npm start
+    envVars:
+      - key: NODE_VERSION
+        value: "20"
+      - key: BOT_MODE
+        value: webhook
+      - key: PORT
+        value: "10000"
+      - key: UPLOAD_DIR
+        value: /data/uploads
+      - key: METADATA_PATH
+        value: /data/files.json
+      - key: SITE_DIR
+        value: ./site
+      - key: STORE_CAPTION
+        value: store
+      - key: MAX_FILE_BYTES
+        value: "20971520"
+      - key: TELEGRAM_BOT_TOKEN
+        sync: false
+      - key: TELEGRAM_OWNER_ID
+        sync: false
+      - key: TELEGRAM_WEBHOOK_SECRET
+        sync: false
+      - key: PUBLIC_BASE_URL
+        sync: false
+      - key: WEBHOOK_URL
+        sync: false
+    disk:
+      name: telegram-data
+      mountPath: /data
+      sizeGB: 1
