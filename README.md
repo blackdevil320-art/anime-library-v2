@@ -4,6 +4,8 @@ A cinematic anime discovery and watchlist site built with plain HTML, CSS, and J
 
 > Your next favorite is already on the shelf.
 
+**Live:** <https://blackdevil320-art.github.io/anime-library-v2/>
+
 ## Features
 
 - **Home** — auto-rotating trending hero plus shelves for trending, this season, all-time top rated, and upcoming titles.

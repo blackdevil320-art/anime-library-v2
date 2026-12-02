@@ -7,7 +7,7 @@ services:
     startCommand: npm start
     envVars:
       - key: NODE_VERSION
-        value: "20"
+        value: "22"
       - key: BOT_MODE
         value: webhook
       - key: PORT
@@ -27,7 +27,7 @@ services:
       - key: TELEGRAM_OWNER_ID
         sync: false
       - key: TELEGRAM_WEBHOOK_SECRET
-        sync: false
+        generateValue: true
       - key: PUBLIC_BASE_URL
         sync: false
       - key: WEBHOOK_URL

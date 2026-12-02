@@ -9,6 +9,12 @@ Two separate deployments:
 
 The bot is **not** part of the static site. Never put `TELEGRAM_BOT_TOKEN` in frontend code.
 
+**Current status**
+
+- Static site: **deployed** at <https://blackdevil320-art.github.io/anime-library-v2/>
+- Repo: <https://github.com/blackdevil320-art/anime-library-v2>
+- Telegram bot: **not deployed yet**. Rotate the exposed token first (step 0), then deploy it with the Render Blueprint (step 3).
+
 ---
 
 ## 0. Before you deploy
@@ -53,10 +59,10 @@ Log in and create the repo:
 
 ```powershell
 gh auth login
-gh repo create anime-library --public --source=. --remote=origin --push
+gh repo create anime-library-v2 --public --source=. --remote=origin --push
 ```
 
-If `anime-library` is taken, use another name. `gh` prints the repo URL.
+If `anime-library-v2` is taken, use another name. `gh` prints the repo URL.
 
 ---
 
@@ -70,7 +76,7 @@ The workflow `.github/workflows/pages.yml` publishes **only** the static files. 
 4. Wait for the green check. The site URL is:
 
 ```text
-https://<your-github-username>.github.io/anime-library/
+https://blackdevil320-art.github.io/anime-library-v2/
 ```
 
 Notes:
@@ -135,7 +141,7 @@ What `render.yaml` does:
 Open the Pages site with your bot URL once:
 
 ```text
-https://<your-github-username>.github.io/anime-library/telegram-feed.html?bot=https://<your-service>.onrender.com
+https://blackdevil320-art.github.io/anime-library-v2/telegram-feed.html?bot=https://<your-service>.onrender.com
 ```
 
 The page saves the bot URL in `localStorage`, so you only need the query parameter once. It then:
@@ -149,7 +155,7 @@ The page saves the bot URL in `localStorage`, so you only need the query paramet
 The bot sends `Access-Control-Allow-Origin: *` by default. To restrict it, set `CORS_ORIGIN` on Render to your Pages origin, for example:
 
 ```text
-https://<your-github-username>.github.io
+https://blackdevil320-art.github.io
 ```
 
 ---

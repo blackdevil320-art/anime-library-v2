@@ -17,7 +17,7 @@ services:
     healthCheckPath: /health
     envVars:
       - key: NODE_VERSION
-        value: "20"
+        value: "22"
       - key: BOT_MODE
         value: webhook
       - key: UPLOAD_DIR
@@ -36,7 +36,7 @@ services:
       - key: TELEGRAM_OWNER_ID
         sync: false
       - key: TELEGRAM_WEBHOOK_SECRET
-        sync: false
+        generateValue: true
     disk:
       name: telegram-data
       mountPath: /data
