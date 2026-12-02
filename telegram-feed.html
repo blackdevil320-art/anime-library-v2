@@ -46,6 +46,10 @@
   </main>
 
   <script type="module">
+    import { initPress } from "./js/press.js";
+
+    initPress();
+
     const params = new URLSearchParams(location.search);
     const botParam = params.get("bot");
     let storedBase = "";

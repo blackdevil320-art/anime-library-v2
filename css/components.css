@@ -1,5 +1,7 @@
 /* ============ Buttons ============ */
 .btn {
+  position: relative;
+  overflow: hidden;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -21,7 +23,7 @@
 }
 
 .btn:active {
-  transform: translateY(0);
+  transform: translateY(0) scale(0.98);
 }
 
 .btn--gold {
@@ -173,6 +175,11 @@
   mix-blend-mode: screen;
 }
 
+.card__poster,
+.shelf-arrow {
+  overflow: hidden;
+}
+
 @keyframes glass-sheen {
   0% {
     left: -130%;
@@ -189,7 +196,7 @@
 
 @keyframes glass-ripple {
   to {
-    transform: translate(-50%, -50%) scale(7);
+    transform: translate(-50%, -50%) scale(var(--ripple-scale, 7));
     opacity: 0;
   }
 }

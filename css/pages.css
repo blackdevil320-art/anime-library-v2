@@ -1148,6 +1148,8 @@
 }
 
 .download-option {
+  position: relative;
+  overflow: hidden;
   display: flex;
   align-items: center;
   gap: 0.5rem;
@@ -1164,6 +1166,10 @@
   border-color: var(--gold);
   background: var(--surface-3);
   transform: translateY(-1px);
+}
+
+.download-option:active {
+  transform: translateY(0) scale(0.985);
 }
 
 .download-option--best {
@@ -1233,6 +1239,7 @@
 }
 
 .shelf-item__poster {
+  position: relative;
   width: 88px;
   flex: 0 0 88px;
   aspect-ratio: 2 / 3;
