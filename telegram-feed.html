@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Telegram Feed — Anime Library</title>
-  <meta name="description" content="Live feed of owned/permitted files uploaded to your private-upload Telegram bot. Public download; no bot token in frontend.">
+  <meta name="description" content="Live feed of owned/permitted files uploaded to your private-upload Telegram bot: episode library plus public downloads. No bot token in frontend.">
   <meta name="theme-color" content="#05070c">
   <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -25,24 +25,44 @@
       <h1 class="page-title">Telegram Feed</h1>
       <p class="page-lede">
         Private-upload Telegram bot; public downloads for files you own or may distribute.
-        One title can have several quality and audio variants. Updates when the owner posts a
-        <code>store</code> message. No bot token in frontend.
+        One title can have several quality and audio variants. The owner can also publish an
+        episode library streamed through the bot. No bot token in frontend.
       </p>
       <p class="info-note">
         Set your bot URL once with <code>?bot=https://your-bot.onrender.com</code> (saved in this browser),
         or set <code>data-bot-base</code> on <code>&lt;body&gt;</code>.
-        Upload syntax: <code>store Title | 1080p | Japanese</code>.
+        Upload syntax: <code>store Title | 1080p | Japanese</code> or <code>Title | 1 | 720p</code>.
         Only owned/permitted files. <strong>No copyrighted anime episodes.</strong>
       </p>
       <div class="feed-actions">
         <a id="upload-link" class="btn btn--gold btn--sm" href="#" target="_blank" rel="noopener" hidden>Upload via Telegram</a>
-        <span id="upload-note" class="info-note" hidden>Owner only · caption <code>store Title | 1080p | Japanese</code></span>
+        <span id="upload-note" class="info-note" hidden>Owner only · <code>store Title | 1080p | Japanese</code> or <code>Title | 1 | 720p</code></span>
       </div>
     </header>
 
-    <p id="feed-status" class="info-note">Loading…</p>
-    <ul id="feed-list" class="shelf-list download-list"></ul>
-    <div id="feed-empty" class="empty-state" hidden><h2>No files yet</h2><p>Message your bot in private with a file + caption <code>store</code>.</p></div>
+    <section class="feed-section" aria-labelledby="library-title">
+      <div class="feed-section__head">
+        <h2 id="library-title" class="feed-section__title">Episode library</h2>
+        <p id="library-status" class="info-note">Loading…</p>
+      </div>
+      <ul id="library-list" class="shelf-list library-list"></ul>
+      <div id="library-empty" class="empty-state" hidden>
+        <h3>No episodes yet</h3>
+        <p>Owner: add a title with <code>/add Title | genres | year | synopsis</code>, then upload a video captioned <code>Title | 1 | 720p</code>.</p>
+      </div>
+    </section>
+
+    <section class="feed-section" aria-labelledby="downloads-title">
+      <div class="feed-section__head">
+        <h2 id="downloads-title" class="feed-section__title">Public downloads</h2>
+        <p id="feed-status" class="info-note">Loading…</p>
+      </div>
+      <ul id="feed-list" class="shelf-list download-list"></ul>
+      <div id="feed-empty" class="empty-state" hidden>
+        <h3>No files yet</h3>
+        <p>Message your bot in private with a file + caption <code>store</code>.</p>
+      </div>
+    </section>
   </main>
 
   <script type="module">
@@ -73,6 +93,9 @@
     const statusEl = document.getElementById("feed-status");
     const listEl = document.getElementById("feed-list");
     const emptyEl = document.getElementById("feed-empty");
+    const libraryStatusEl = document.getElementById("library-status");
+    const libraryListEl = document.getElementById("library-list");
+    const libraryEmptyEl = document.getElementById("library-empty");
     const uploadLink = document.getElementById("upload-link");
     const uploadNote = document.getElementById("upload-note");
 
@@ -185,6 +208,52 @@
       }).join("");
     }
 
+    function renderLibrary(library) {
+      const shows = Array.isArray(library?.shows) ? library.shows : [];
+      const episodeTotal = shows.reduce((sum, show) => sum + (Array.isArray(show.episodes) ? show.episodes.length : 0), 0);
+      libraryStatusEl.textContent =
+        `${shows.length} title${shows.length === 1 ? "" : "s"} · ` +
+        `${episodeTotal} episode${episodeTotal === 1 ? "" : "s"}`;
+      libraryEmptyEl.hidden = shows.length !== 0;
+
+      libraryListEl.innerHTML = shows.map((show) => {
+        const title = show.title || show.slug || "Untitled";
+        const episodes = (Array.isArray(show.episodes) ? show.episodes : []).map((episode) => {
+          const qualities = (Array.isArray(episode.qualities) ? episode.qualities : []);
+          const best = qualities[0];
+          const chips = qualities.map((item, index) => {
+            const watch = `${base}/watch/${encodeURIComponent(show.slug)}/${episode.number}?quality=${encodeURIComponent(item.quality)}`;
+            return `<a class="episode-chip${index === 0 ? " episode-chip--best" : ""}" href="${esc(watch)}" target="_blank" rel="noopener"
+              aria-label="Watch episode ${episode.number} in ${esc(item.quality)}">
+              <span class="episode-chip__quality">${esc(item.quality)}</span>
+              <span class="episode-chip__play" aria-hidden="true">▶</span>
+            </a>`;
+          }).join("");
+          const download = best ? downloadUrl(best) : "";
+          return `
+            <div class="episode-row">
+              <span class="episode-row__num">Ep ${String(episode.number).padStart(2, "0")}</span>
+              <div class="episode-row__qualities">${chips}</div>
+              ${download ? `<a class="episode-row__download" href="${esc(download)}" download
+                aria-label="Download episode ${episode.number} in ${esc(best.quality)}">Download ↓</a>` : ""}
+            </div>`;
+        }).join("");
+        const meta = [show.year || "", ...(Array.isArray(show.genres) ? show.genres : [])].filter(Boolean).join(" · ");
+        return `
+          <li class="shelf-item library-show">
+            <div class="shelf-item__body">
+              <div class="shelf-item__top">
+                <h3 class="shelf-item__title">${esc(title)}</h3>
+                <span class="chip chip--gold">${show.episodeCount || 0} episode${show.episodeCount === 1 ? "" : "s"}</span>
+              </div>
+              ${meta ? `<p class="shelf-item__meta">${esc(meta)}</p>` : ""}
+              ${show.synopsis ? `<p class="library-show__synopsis">${esc(show.synopsis)}</p>` : ""}
+              <div class="episode-list">${episodes || '<p class="info-note">No episodes yet.</p>'}</div>
+            </div>
+          </li>`;
+      }).join("");
+    }
+
     async function refresh() {
       if (!base) {
         statusEl.textContent = "Set your bot URL with ?bot=https://your-bot.onrender.com to load downloads.";
@@ -197,6 +266,21 @@
         render(await res.json());
       } catch (error) {
         statusEl.textContent = `Couldn't load feed: ${error.message}`;
+      }
+    }
+
+    async function refreshLibrary() {
+      if (!base) {
+        libraryStatusEl.textContent = "Set your bot URL with ?bot=https://your-bot.onrender.com to load the episode library.";
+        libraryEmptyEl.hidden = true;
+        return;
+      }
+      try {
+        const res = await fetch(`${base}/library.json`, { cache: "no-store" });
+        if (!res.ok) throw new Error(`status ${res.status}`);
+        renderLibrary(await res.json());
+      } catch (error) {
+        libraryStatusEl.textContent = `Couldn't load episode library: ${error.message}`;
       }
     }
 
@@ -216,19 +300,20 @@
       }
     }
 
-    await Promise.all([refresh(), loadBotInfo()]);
+    await Promise.all([refresh(), refreshLibrary(), loadBotInfo()]);
 
     if (base) {
+      const refreshAll = () => Promise.allSettled([refresh(), refreshLibrary()]);
       // Live refresh. No secrets sent to frontend. Prefer WebSocket; fall back to SSE.
       try {
         const wsBase = base.replace(/^http/, base.startsWith("https") ? "wss" : "ws");
         const ws = new WebSocket(`${wsBase}/ws`);
-        ws.onmessage = () => refresh();
+        ws.onmessage = () => refreshAll();
       } catch { /* ignore */ }
 
       try {
         const es = new EventSource(`${base}/events`);
-        es.addEventListener("update", () => refresh());
+        es.addEventListener("update", () => refreshAll());
       } catch { /* ignore */ }
     }
   </script>

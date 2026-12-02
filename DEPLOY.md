@@ -5,7 +5,7 @@ Two separate deployments:
 | Part | What it is | Where it goes |
 | --- | --- | --- |
 | Anime Library | Static HTML/CSS/JS (`index.html`, `browse.html`, `anime.html`, `watch.html`, `watchlist.html`, `telegram-feed.html`, `css/`, `js/`, `assets/`) | GitHub Pages (or any static host) |
-| `telegram-anime-bot/` | Node.js backend + Telegram webhook + public download links | Render (recommended) or Heroku |
+| `telegram-anime-bot/` | Node.js backend + Telegram webhook + episode streaming + public download links | Render (recommended) or Heroku |
 
 The bot is **not** part of the static site. Never put `TELEGRAM_BOT_TOKEN` in frontend code.
 
@@ -120,7 +120,7 @@ What `render.yaml` does:
 - Node runtime, `npm install`, `npm start`
 - `BOT_MODE=webhook`
 - Persistent disk mounted at `/data`
-- `UPLOAD_DIR=/data/uploads`, `METADATA_PATH=/data/files.json`
+- `UPLOAD_DIR=/data/uploads`, `METADATA_PATH=/data/files.json`, `LIBRARY_PATH=/data/library.json`
 - `SITE_DIR=./site` (regenerated)
 - Health check `/health`
 
@@ -132,9 +132,11 @@ What `render.yaml` does:
 
 - [ ] `/health` returns `ok`
 - [ ] Render logs show the webhook was set
-- [ ] `https://<service>.onrender.com/` loads the generated download list
+- [ ] `https://<service>.onrender.com/` loads the generated library + download list
 - [ ] `https://<service>.onrender.com/data.json` returns JSON
+- [ ] `https://<service>.onrender.com/library.json` returns JSON
 - [ ] A private `store` upload works and the file survives a restart (disk attached)
+- [ ] An `/add` title + episode upload plays via `/watch/...` and downloads via `/episode/...`
 
 ---
 
@@ -148,8 +150,9 @@ https://blackdevil320-art.github.io/anime-library-v2/telegram-feed.html?bot=http
 
 The page saves the bot URL in `localStorage`, so you only need the query parameter once. It then:
 
-- fetches `/data.json`
+- fetches `/library.json` for episodes and `/data.json` for downloads
 - listens on `WS /ws` and `GET /events` for live updates
+- shows an episode library with quality watch links and best-quality downloads
 - groups files by title and shows every quality/audio download option
 - links downloads to `/download/<id>` (friendly `Title [1080p] [Japanese].ext` filename)
 - shows an **Upload via Telegram** button (from `/bot.json`) that opens your bot's private chat
@@ -164,31 +167,53 @@ https://blackdevil320-art.github.io
 
 ## 5. Test the bot
 
-1. Open a **private chat** with your bot.
-2. Send a file **you own or have permission to distribute**, with caption:
+Open a **private chat** with your bot. Test both flows with files **you own or have permission to distribute**.
+
+### Episode library
+
+1. Create a title:
+
+```text
+/add Test Show | Action, Adventure | 2026 | A short synopsis.
+```
+
+2. Send a video/document captioned:
+
+```text
+Test Show | 1 | 720p
+```
+
+3. The bot replies with watch and download links. Open `/watch/test-show/1?quality=720p` and confirm the video plays.
+4. Upload the same episode at `480p` and `1080p`, then switch qualities on the watch page.
+5. Check `/library.json`; the show should list one episode with three qualities.
+6. Confirm `/episode/test-show/1/720p` downloads with a friendly `Test Show - Episode 1 [720p].ext` filename.
+
+### Public downloads
+
+1. Send a file captioned:
 
 ```text
 store Test file | 1080p | Japanese
 ```
 
-3. The bot replies with a public download link.
-4. Send another file with the same title and a different quality/audio tag:
+2. The bot replies with a public download link.
+3. Send another file with the same title and a different quality/audio tag:
 
 ```text
 store Test file | 720p | English Dub
 ```
 
-5. Check `/data.json` and the feed page; both should show one title with two download options.
-6. Click a download option and confirm the file downloads with a friendly filename.
-7. Confirm the **Upload via Telegram** button appears on the feed (it needs `/bot.json`, which uses `getMe`). If it is missing, check the Render logs for the bot username warning.
+4. Check `/data.json` and the feed page; both should show one title with two download options.
+5. Click a download option and confirm the file downloads with a friendly filename.
+6. Confirm the **Upload via Telegram** button appears on the feed (it needs `/bot.json`, which uses `getMe`). If it is missing, check the Render logs for the bot username warning.
 
-Quality tags: `2160p`/`4k`, `1440p`/`2k`, `1080p`, `720p`, `480p`, `360p`, `240p`. The bot does **not** transcode or mux audio; tags are labels, and each upload is a separate file. For multi-audio, upload a file that already has multiple tracks and tag it `Multi Audio`.
+Quality tags: `2160p`/`4k`, `1440p`/`2k`, `1080p`, `720p`, `480p`, `360p`, `240p` for downloads; the episode library supports `480p`, `720p`, and `1080p`. The bot does **not** transcode or mux audio; tags are labels, and each upload is a separate file. For multi-audio, upload a file that already has multiple tracks and tag it `Multi Audio`.
 
-You can also send several files as one Telegram album; a `store` caption on any item applies to the whole album. Quality/audio missing from the caption are inferred from filenames (`Naruto 1080p.mkv`, `Naruto 720p English Dub.mkv`). For mixed-quality albums, leave quality/audio out of the album caption or caption each item.
+You can also send several files as one Telegram album; a `store` caption on any item applies to the whole album. Quality/audio missing from the caption are inferred from filenames (`Naruto 1080p.mkv`, `Naruto 720p English Dub.mkv`). For mixed-quality albums, leave quality/audio out of the album caption or caption each item. Episode uploads are one video per message.
 
-Only `TELEGRAM_OWNER_ID` can upload. Messages without a caption starting with `store` are ignored.
+Only `TELEGRAM_OWNER_ID` can upload. A video with an unrecognized caption gets a format hint instead of being stored.
 
-**Do not upload copyrighted anime episodes.** Only upload files you own or may distribute. Public download links are public.
+**Do not upload copyrighted anime episodes.** Only upload files you own or may distribute. Public download links and the episode library are public.
 
 ---
 
@@ -206,6 +231,7 @@ heroku config:set TELEGRAM_WEBHOOK_SECRET="<long-random-string>"
 heroku config:set BOT_MODE="webhook"
 heroku config:set PUBLIC_BASE_URL="https://<your-app-name>.herokuapp.com"
 heroku config:set WEBHOOK_URL="https://<your-app-name>.herokuapp.com/telegram/webhook"
+heroku config:set LIBRARY_PATH="data/library.json"
 
 git subtree push --prefix telegram-anime-bot heroku main
 ```
@@ -216,7 +242,7 @@ Heroku notes:
 
 - `Procfile`: `web: npm start`
 - `app.json` contains the env names; secrets stay in Heroku config.
-- **Dyno storage is ephemeral.** `data/` and `site/` reset on restart/redeploy. For durable downloads, use S3/R2 or a persistent add-on and change the storage code.
+- **Dyno storage is ephemeral.** `data/` (including `library.json`) and `site/` reset on restart/redeploy. For durable downloads, use S3/R2 or a persistent add-on and change the storage code. Episode videos stay in Telegram, but the file-ID metadata would need to be restored.
 - Webhook requires public HTTPS at `/telegram/webhook`.
 
 ---
@@ -230,8 +256,10 @@ Heroku notes:
 | Render build fails | Check `rootDir: telegram-anime-bot` and the build logs. `npm install` has no dependencies, so failures are usually config/path issues. |
 | Webhook not set | Check `PUBLIC_BASE_URL` / `RENDER_EXTERNAL_URL` in Render logs; HTTPS is required |
 | `409 Conflict: webhook is active` | The bot is switching modes. Stop polling, or call `deleteWebhook` before polling |
-| Uploads disappear after restart | Persistent disk is missing or the service is on a free plan |
-| Feed shows `Couldn't load feed` | Bot URL is wrong, bot is asleep, or CORS blocks the origin. Open `/data.json` directly first. |
+| Uploads disappear after restart | Persistent disk is missing, `LIBRARY_PATH` is not on the disk, or the service is on a free plan |
+| Feed shows `Couldn't load feed` | Bot URL is wrong, bot is asleep, or CORS blocks the origin. Open `/data.json` and `/library.json` directly first. |
+| Episode won't play | Telegram `getFile` failed, the file is over `MAX_FILE_BYTES`, or the upload predates the library entry. Check Render logs, then re-upload. |
+| `/add` says title exists | Send episodes with `Title \| episode \| quality`; `/list` shows existing titles. |
 | Token leaked | `@BotFather` → `/revoke`; update `TELEGRAM_BOT_TOKEN` on Render; never commit it |
 
 ---
@@ -240,6 +268,6 @@ Heroku notes:
 
 - Never commit `.env` or real secrets. `.gitignore` covers `.env`, `data/`, `site/`, and `node_modules/`.
 - The bot token is server-side only. It is never sent to the browser.
-- Public downloads are public. Do not use this for sensitive/private files without adding authentication and private storage.
+- Public downloads and the episode library are public. Do not use this for sensitive/private files without adding authentication and private storage.
 - Only upload files you own or have permission to distribute.
-- **No copyrighted anime episodes.** The Anime Library only links to official trailers and legal streaming services.
+- The static Anime Library links only to official trailers and legal streaming services. The optional bot can stream only owner-uploaded files; **do not upload copyrighted anime episodes** you don't have rights to distribute.

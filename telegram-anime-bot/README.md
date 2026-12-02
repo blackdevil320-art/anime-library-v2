@@ -3,7 +3,8 @@
 Separate backend bot (not part of the static Anime Library site). See [`../DEPLOY.md`](../DEPLOY.md) for the full GitHub Pages + Render runbook.
 
 - **Private upload**: only `TELEGRAM_OWNER_ID` can upload, in a private chat with your bot.
-- **Public download**: generated `site/index.html` + `/files/<name>` links are publicly downloadable.
+- **Public download**: generated `site/index.html` + `/download/<id>` links are publicly downloadable.
+- **Episode library**: owner-created titles (`/add`) with Telegram-hosted episode videos; the bot streams them through `/stream/...` using Telegram file IDs. Only file IDs and metadata are stored locally.
 - **Owned/permitted files only**: you must only upload files you own or have permission to distribute. **Do not upload copyrighted anime episodes or anything else you can't publicly share.**
 - **No token leakage**: `TELEGRAM_BOT_TOKEN` is read from env, used only server-side, never sent to clients, never logged, never put in frontend code.
 - **No Anime Library changes**: keep the static site separate; this bot does not scrape/host episodes.
@@ -54,7 +55,32 @@ npm start
 
 ## 3. Use
 
-Private-message your bot. Send a file **with caption starting `store`** (`STORE_CAPTION`):
+Private-message your bot from the owner account. There are two upload flows.
+
+### A. Episode library (Telegram-hosted videos)
+
+Create a catalog title:
+
+```text
+/add Naruto | Action, Adventure | 2002 | A young ninja dreams of becoming Hokage.
+```
+
+List titles and episode counts with `/list`. Then send each video or document with an episode caption:
+
+```text
+Naruto | 1 | 720p
+```
+
+Library qualities are `480p`, `720p`, and `1080p`. Repeat for other episodes and qualities; uploading the same title + episode + quality replaces that file. The bot replies with watch and download links.
+
+- `Title` must match a title created with `/add` (matching is case-insensitive and slug-based).
+- Videos stay in Telegram. The bot stores only file IDs and metadata in `data/library.json`.
+- Streaming uses the Telegram Bot API `getFile` endpoint and is subject to Telegram's file-size and availability limits. `MAX_FILE_BYTES` defaults to 20 MB.
+- `/help` shows both upload formats.
+
+### B. Public downloads (stored on the bot disk)
+
+Send a file **with caption starting `store`** (`STORE_CAPTION`):
 
 | Caption | Result |
 | --- | --- |
@@ -70,18 +96,22 @@ Quality tags: `2160p`/`4k`, `1440p`/`2k`, `1080p`, `720p`, `480p`, `360p`, `240p
 
 **Albums:** you can send several files as one Telegram album. A `store` caption on any item applies to the whole album. Missing quality/audio tags are inferred from filenames, so `Naruto 1080p.mkv` + `Naruto 720p English Dub.mkv` become two options for `Naruto`. For mixed-quality albums, leave quality/audio out of the album caption (or caption each item). The bot waits ~1.5s for the album to finish arriving; tune with `MEDIA_GROUP_DELAY_MS` if needed.
 
-Only files you own / may distribute. Photos and documents are stored. Nothing without the `store` caption is stored. Only your owner id can upload.
+Only files you own / may distribute. Photos and documents are accepted. Only your owner ID can upload.
 
 Bot replies with a **public download** link:
 
-```
+```text
 PUBLIC_BASE_URL + /download/<id>
 ```
 
 Generated public site:
 
-- `GET /` → titles grouped with quality/audio download options + **Upload via Telegram** button
-- `GET /data.json` → metadata (includes `quality`, `audio`, `groupKey`, `downloadPath`)
+- `GET /` → episode library + titles grouped with quality/audio download options + **Upload via Telegram** button
+- `GET /library.json` → episode-library titles, episodes, qualities, sizes, stream/download paths
+- `GET /watch/<slug>/<episode>?quality=<quality>` → episode player with quality switcher
+- `GET /stream/<slug>/<episode>/<quality>` → video stream proxied from Telegram (Range supported when Telegram supports it)
+- `GET /episode/<slug>/<episode>/<quality>` → friendly `Title - Episode 1 [720p].mp4` download
+- `GET /data.json` → download metadata (includes `quality`, `audio`, `groupKey`, `downloadPath`)
 - `GET /download/<id>` → friendly `Title [1080p] [Japanese].ext` filename
 - `GET /files/<name>` → raw random filename (legacy/direct link)
 - `GET /bot.json` → bot username + `https://t.me/<username>` upload link (no token)
@@ -92,9 +122,9 @@ Generated public site:
 
 ## 4. Storage
 
-Defaults: `UPLOAD_DIR=./data/uploads`, `METADATA_PATH=./data/files.json`, `SITE_DIR=./site`. Uploaded files are stored under random names; original filenames are sanitized metadata. No file execution.
+Defaults: `UPLOAD_DIR=./data/uploads`, `METADATA_PATH=./data/files.json`, `LIBRARY_PATH=./data/library.json`, `SITE_DIR=./site`. Download uploads are stored under random names; original filenames are sanitized metadata. Episode videos are not downloaded — only Telegram file IDs and metadata are stored. No file execution.
 
-**Local disk is not durable.** On hosts with ephemeral disk, files vanish on restart. Use persistent disk or object storage for production. **Public downloads + private uploads are not a privacy boundary** for sensitive content; use auth + private storage for sensitive files.
+**Local disk is not durable.** On hosts with ephemeral disk, download files and `library.json` vanish on restart. Use a persistent disk or object storage for production. Episode videos remain in Telegram even if local metadata is lost, but you would need to re-upload to rebuild the library. **Public downloads + private uploads are not a privacy boundary** for sensitive content; use auth + private storage for sensitive files.
 
 ## 5. Deploy to Render
 
@@ -104,14 +134,15 @@ A `render.yaml` is included here for deploying **this folder as its own repo**. 
 - `BOT_MODE=webhook`.
 - `RENDER_EXTERNAL_URL` is set by Render; or set `PUBLIC_BASE_URL` / `WEBHOOK_URL=https://your-service.onrender.com/telegram/webhook`.
 - Set secrets in Render dashboard (not in repo): `TELEGRAM_BOT_TOKEN`, `TELEGRAM_OWNER_ID`, `TELEGRAM_WEBHOOK_SECRET`.
-- **Persistent disk**: mount e.g. `/data`; set `UPLOAD_DIR=/data/uploads`, `METADATA_PATH=/data/files.json`. `site/` is regenerated.
+- **Persistent disk**: mount e.g. `/data`; set `UPLOAD_DIR=/data/uploads`, `METADATA_PATH=/data/files.json`, `LIBRARY_PATH=/data/library.json`. `site/` is regenerated.
 - Point Telegram webhook at `https://your-service.onrender.com/telegram/webhook` (auto via `setWebhook` on start, or manually). HTTPS required.
 
 ```bash
 # On Render, prefer dashboard env vars. Equivalent:
 TELEGRAM_BOT_TOKEN=... TELEGRAM_OWNER_ID=... TELEGRAM_WEBHOOK_SECRET=... \
 PUBLIC_BASE_URL=https://your-service.onrender.com \
-BOT_MODE=webhook UPLOAD_DIR=/data/uploads METADATA_PATH=/data/files.json npm start
+BOT_MODE=webhook UPLOAD_DIR=/data/uploads METADATA_PATH=/data/files.json \
+LIBRARY_PATH=/data/library.json npm start
 ```
 
 ## 6. Deploy to Heroku
@@ -142,21 +173,21 @@ heroku config:set WEBHOOK_URL="https://your-app.herokuapp.com/telegram/webhook"
 
 - Buildpack `heroku/nodejs`; `Procfile`: `web: npm start`. Heroku sets `PORT`.
 - Webhook needs **public HTTPS** `/telegram/webhook`; set after app name is known. `setWebhook` runs on start, or set manually.
-- **Storage warning**: Heroku dyno filesystem is **ephemeral** and not shared across dynos. `data/` + generated `site/` reset on restart/redeploy. For public downloads that survive, use **object storage** (S3/R2) or a persistent add-on; `UPLOAD_DIR`/`METADATA_PATH` local defaults are not durable. Keep public downloads only for owned/permitted files; sensitive data needs auth + private storage.
-- **No copyrighted anime episodes.**
+- **Storage warning**: Heroku dyno filesystem is **ephemeral** and not shared across dynos. `data/` (including `library.json`) + generated `site/` reset on restart/redeploy. For public downloads that survive, use **object storage** (S3/R2) or a persistent add-on; `UPLOAD_DIR`/`METADATA_PATH`/`LIBRARY_PATH` local defaults are not durable. Episode videos stay in Telegram, but the file-ID metadata would need to be restored. Keep public downloads only for owned/permitted files; sensitive data needs auth + private storage.
+- **No copyrighted anime episodes.** Only distribute files you own or have permission for.
 
 ## 7. Live refresh + Anime Library integration
 
 `telegram-anime-bot` emits **WebSocket** + **SSE** updates after a file is stored; generated `site/` reloads. No secrets to clients.
 
-Anime Library integration page (separate backend): `telegram-feed.html` at project root. Set `<body data-bot-base="https://your-bot.example.com">`. It fetches `/data.json`, groups downloads by title, shows every quality/audio option, and listens on `WS /ws` + `GET /events`. It also reads `/bot.json` and shows an **Upload via Telegram** button when the bot username is available. No token frontend. Only owned/permitted files.
+Anime Library integration page (separate backend): `telegram-feed.html` at project root. Set `<body data-bot-base="https://your-bot.example.com">` or append `?bot=https://your-bot.example.com`. It fetches `/library.json` for the episode library and `/data.json` for grouped downloads, listens on `WS /ws` + `GET /events`, and reads `/bot.json` to show an **Upload via Telegram** button when the bot username is available. No token frontend. Only owned/permitted files.
 
-The bot replies to `/start` or `/help` with the upload syntax. An owner can also open the bot from the **Upload via Telegram** button, then send files (or an album) with a `store` caption.
+The bot replies to `/start` or `/help` with both upload formats. An owner can also open the bot from the **Upload via Telegram** button, then send episode captions (`Title | 1 | 720p`) or downloads with a `store` caption.
 
-CORS note: serve `telegram-feed.html` from same origin as bot, or add CORS headers to bot for cross-origin `fetch`/`EventSource`/`WebSocket`.
+CORS note: serve `telegram-feed.html` from same origin as bot, or add CORS headers to bot for cross-origin `fetch`/`EventSource`/`WebSocket`. Streaming and downloads are served by the bot origin.
 
 ## Notes
 
-- Telegram bot file downloads are subject to Telegram Bot API size limits; `MAX_FILE_BYTES` default `20971520`.
+- Telegram file downloads are subject to Telegram Bot API size limits; `MAX_FILE_BYTES` default `20971520`. Episode streaming uses `getFile`, so the same limit applies.
 - Rotate token via `@BotFather` `/revoke` if exposed. Keep token out of chat, logs, `.env` commits.
 - **No copyrighted anime episodes.** Only distribute files you own or have permission for.

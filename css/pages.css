@@ -1223,6 +1223,133 @@
   }
 }
 
+/* Telegram feed: episode library */
+.feed-section {
+  margin-top: 2.5rem;
+}
+
+.feed-section__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.35rem 1rem;
+  margin-bottom: 0.85rem;
+}
+
+.feed-section__title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 1.35rem;
+  letter-spacing: 0.01em;
+}
+
+.feed-section__head .info-note {
+  margin: 0;
+}
+
+.library-list {
+  grid-template-columns: 1fr;
+}
+
+.library-show__synopsis {
+  margin: 0.5rem 0 0;
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  color: var(--text-muted);
+  font-size: 0.8rem;
+  line-height: 1.55;
+}
+
+.episode-list {
+  display: grid;
+  gap: 0.45rem;
+  margin-top: 0.9rem;
+}
+
+.episode-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem 0.6rem;
+  padding: 0.5rem 0.6rem;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface-2);
+}
+
+.episode-row__num {
+  flex: none;
+  min-width: 3rem;
+  color: var(--text-muted);
+  font-size: 0.7rem;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.episode-row__qualities {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  min-width: 0;
+}
+
+.episode-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0.22rem 0.5rem;
+  border: 1px solid rgba(77, 141, 255, 0.26);
+  border-radius: var(--radius-pill);
+  background: rgba(77, 141, 255, 0.09);
+  color: var(--gold-bright);
+  font-size: 0.68rem;
+  font-weight: 600;
+  transition: background-color var(--dur) var(--ease), border-color var(--dur) var(--ease),
+    transform var(--dur) var(--ease);
+}
+
+.episode-chip--best {
+  border-color: rgba(77, 141, 255, 0.45);
+  background: rgba(77, 141, 255, 0.2);
+}
+
+.episode-chip:hover {
+  border-color: var(--gold);
+  background: rgba(77, 141, 255, 0.28);
+}
+
+.episode-chip:active {
+  transform: scale(0.96);
+}
+
+.episode-chip__play {
+  font-size: 0.52rem;
+  opacity: 0.8;
+}
+
+.episode-row__download {
+  margin-left: auto;
+  color: var(--gold-bright);
+  font-size: 0.68rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.episode-row__download:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+@media (max-width: 560px) {
+  .episode-row__download {
+    margin-left: 3rem;
+  }
+}
+
 .shelf-item {
   display: flex;
   gap: 1rem;

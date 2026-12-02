@@ -14,6 +14,7 @@
     "WEBHOOK_URL": { "description": "https://your-app.herokuapp.com/telegram/webhook", "required": false },
     "UPLOAD_DIR": { "description": "WARNING: Heroku dyno FS is ephemeral. Use object storage/persistent add-on for production.", "value": "./data/uploads" },
     "METADATA_PATH": { "description": "WARNING: ephemeral on Heroku.", "value": "./data/files.json" },
+    "LIBRARY_PATH": { "description": "Episode-library metadata (Telegram file IDs). WARNING: ephemeral on Heroku.", "value": "./data/library.json" },
     "SITE_DIR": { "value": "./site" },
     "STORE_CAPTION": { "value": "store" },
     "MAX_FILE_BYTES": { "value": "20971520" }

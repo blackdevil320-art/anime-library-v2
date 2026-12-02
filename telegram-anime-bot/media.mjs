@@ -222,6 +222,48 @@ export function formatBytes(bytes) {
   return `${size.toFixed(size >= 10 || index === 0 ? 0 : 1)} ${units[index]}`;
 }
 
+export const LIBRARY_QUALITIES = ["1080p", "720p", "480p"];
+
+export function slugifyTitle(value) {
+  return String(value || "")
+    .toLowerCase()
+    .normalize("NFKD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 64);
+}
+
+/**
+ * Parse episode captions like "Naruto | 1 | 720p".
+ * Returns null when the caption is not a valid episode upload.
+ */
+export function parseEpisodeCaption(caption) {
+  const parts = String(caption || "").split("|").map((part) => part.trim());
+  if (parts.length !== 3) return null;
+
+  const [title, episodeText, qualityText] = parts;
+  const episode = Number(episodeText);
+  if (!title || !Number.isInteger(episode) || episode < 1 || episode > 5000) return null;
+
+  const quality = normalizeQuality(qualityText);
+  if (!LIBRARY_QUALITIES.includes(quality)) return null;
+
+  const slug = slugifyTitle(title);
+  if (!slug) return null;
+  return { title, slug, episode, quality };
+}
+
+export function episodeDownloadName(show, episode, quality, originalName) {
+  const title = String(show?.title || show?.slug || "episode")
+    .replace(/[\\/:*?"<>|]/g, "_")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 120) || "episode";
+  const ext = /\.[A-Za-z0-9]{1,8}$/.exec(String(originalName || ""))?.[0] || ".mp4";
+  return `${title} - Episode ${Number(episode) || 1} [${quality}]${ext}`;
+}
+
 export function friendlyDownloadName(record) {
   const title = String(record?.animeName || record?.originalName || "download")
     .replace(/[\\/:*?"<>|]/g, "_")

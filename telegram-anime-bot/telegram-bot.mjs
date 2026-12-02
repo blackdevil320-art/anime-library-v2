@@ -2,14 +2,21 @@ import http from "node:http";
 import { readFile, writeFile, mkdir, stat, rename, rm } from "node:fs/promises";
 import { createReadStream, readFileSync } from "node:fs";
 import { randomUUID, createHash } from "node:crypto";
+import { Readable } from "node:stream";
+import { pipeline } from "node:stream/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import {
+  episodeDownloadName,
   formatBytes,
   friendlyDownloadName,
   groupItems,
   groupKeyOf,
+  LIBRARY_QUALITIES,
+  parseEpisodeCaption,
   parseStoreCaption,
+  qualityRank,
+  slugifyTitle,
 } from "./media.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -46,6 +53,9 @@ const MEDIA_GROUP_DELAY_MS = Math.max(300, Number(process.env.MEDIA_GROUP_DELAY_
 const UPLOAD_DIR = path.resolve(process.env.UPLOAD_DIR || path.join(__dirname, "data", "uploads"));
 const SITE_DIR = path.resolve(process.env.SITE_DIR || path.join(__dirname, "site"));
 const METADATA_PATH = path.resolve(process.env.METADATA_PATH || path.join(__dirname, "data", "files.json"));
+const LIBRARY_PATH = path.resolve(
+  process.env.LIBRARY_PATH || path.join(path.dirname(METADATA_PATH), "library.json")
+);
 
 const WEBHOOK_PATH = "/telegram/webhook";
 const PUBLIC_BASE_URL = stripTrailingSlash(
@@ -58,8 +68,11 @@ const WEBHOOK_URL = stripTrailingSlash(process.env.WEBHOOK_URL || `${PUBLIC_BASE
 const CORS_ORIGIN = process.env.CORS_ORIGIN || "*";
 let BOT_USERNAME = String(process.env.BOT_USERNAME || "").replace(/^@/, "").trim();
 
-const TG_API = `https://api.telegram.org/bot${TOKEN}`;
-const TG_FILE_API = `https://api.telegram.org/file/bot${TOKEN}`;
+const TELEGRAM_API_ROOT = stripTrailingSlash(
+  process.env.TELEGRAM_API_ROOT || "https://api.telegram.org"
+);
+const TG_API = `${TELEGRAM_API_ROOT}/bot${TOKEN}`;
+const TG_FILE_API = `${TELEGRAM_API_ROOT}/file/bot${TOKEN}`;
 
 if (!TOKEN) {
   console.error("Missing TELEGRAM_BOT_TOKEN. Set it in the environment. Do not commit it.");
@@ -102,14 +115,15 @@ function isStoreCaption(caption) {
   return next === "" || /[\s\-:|]/.test(next);
 }
 
-function storeHelp() {
-  return `Send a file with a caption starting "${STORE_CAPTION}".\n\n` +
-    `Examples:\n` +
-    `${STORE_CAPTION} Title\n` +
-    `${STORE_CAPTION} Title | 1080p | Japanese\n` +
-    `${STORE_CAPTION} Title | 720p | English Dub\n` +
-    `${STORE_CAPTION} Title | 1080p | Multi Audio\n\n` +
-    `Use the same title with different quality/audio tags to group them as download options.`;
+function helpText() {
+  return `Telegram uploader\n\n` +
+    `Downloads (stored on the bot):\n` +
+    `${STORE_CAPTION} Title | 1080p | Japanese\n\n` +
+    `Episode library (streamed from Telegram):\n` +
+    `/add Title | genres | year | synopsis\n` +
+    `Title | 1 | 720p\n\n` +
+    `Library qualities: ${LIBRARY_QUALITIES.join(", ")}.\n` +
+    `Only files you own or have permission to distribute. No copyrighted anime episodes.`;
 }
 
 function isOwner(message) {
@@ -262,15 +276,242 @@ async function ensureDirs() {
   await mkdir(UPLOAD_DIR, { recursive: true });
   await mkdir(SITE_DIR, { recursive: true });
   await mkdir(path.dirname(METADATA_PATH), { recursive: true });
+  await mkdir(path.dirname(LIBRARY_PATH), { recursive: true });
 }
 
-async function generateSite(list) {
+/* ---------------- Episode library metadata ---------------- */
+function emptyLibrary() {
+  return { shows: {}, episodes: {} };
+}
+
+async function readLibrary() {
+  try {
+    const parsed = JSON.parse(await readFile(LIBRARY_PATH, "utf8"));
+    return {
+      shows: parsed && typeof parsed.shows === "object" && parsed.shows ? parsed.shows : {},
+      episodes: parsed && typeof parsed.episodes === "object" && parsed.episodes ? parsed.episodes : {},
+    };
+  } catch {
+    return emptyLibrary();
+  }
+}
+
+async function writeLibrary(data) {
+  await mkdir(path.dirname(LIBRARY_PATH), { recursive: true });
+  await writeFileAtomic(LIBRARY_PATH, JSON.stringify(data, null, 2));
+}
+
+let libraryQueue = Promise.resolve();
+function withLibraryLock(task) {
+  const result = libraryQueue.then(task, task);
+  libraryQueue = result.catch(() => {});
+  return result;
+}
+
+function libraryPublic(library) {
+  const shows = Object.values(library.shows || {}).map((show) => {
+    const media = library.episodes?.[show.slug] || {};
+    const episodes = Object.keys(media)
+      .map((value) => Number(value))
+      .filter((number) => Number.isInteger(number) && number > 0)
+      .sort((a, b) => a - b)
+      .map((number) => {
+        const qualities = Object.entries(media[String(number)] || {})
+          .map(([quality, item]) => ({
+            quality,
+            size: Number(item?.fileSize || 0),
+            streamPath: `/stream/${encodeURIComponent(show.slug)}/${number}/${encodeURIComponent(quality)}`,
+            downloadPath: `/episode/${encodeURIComponent(show.slug)}/${number}/${encodeURIComponent(quality)}`,
+          }))
+          .sort((a, b) => qualityRank(b.quality) - qualityRank(a.quality));
+        return { number, qualities };
+      })
+      .filter((episode) => episode.qualities.length);
+
+    return {
+      slug: show.slug,
+      title: show.title,
+      genres: Array.isArray(show.genres) ? show.genres : [],
+      year: Number(show.year || 0),
+      synopsis: String(show.synopsis || ""),
+      episodeCount: episodes.length,
+      updatedAt: show.updatedAt || show.createdAt || "",
+      episodes,
+    };
+  });
+
+  shows.sort((a, b) =>
+    String(b.updatedAt || "").localeCompare(String(a.updatedAt || "")) ||
+    a.title.localeCompare(b.title)
+  );
+  return { shows };
+}
+
+async function regenerateBotSite() {
+  const [list, library] = await Promise.all([readMetadata(), readLibrary()]);
+  await generateSite(list, library);
+}
+
+function videoMime(fileName, mime) {
+  if (mime && mime.startsWith("video/")) return mime;
+  const map = {
+    ".mp4": "video/mp4",
+    ".m4v": "video/mp4",
+    ".webm": "video/webm",
+    ".mkv": "video/x-matroska",
+    ".mov": "video/quicktime",
+    ".avi": "video/x-msvideo",
+  };
+  return map[safeExt(fileName)] || mime || "application/octet-stream";
+}
+
+async function addLibraryShow(chatId, caption) {
+  const raw = String(caption || "").replace(/^\/add\b/i, "").trim();
+  const parts = raw.split("|").map((part) => part.trim());
+  if (parts.length !== 4) {
+    await sendMessage(chatId, "Format: /add Title | genres | year | synopsis\nExample: /add Naruto | Action, Adventure | 2002 | A young ninja dreams of becoming Hokage.");
+    return;
+  }
+
+  const [title, genresText, yearText, synopsis] = parts;
+  const year = Number(yearText);
+  if (!title || title.length > 80 || !Number.isInteger(year) || year < 1900 || year > new Date().getFullYear() + 2) {
+    await sendMessage(chatId, "Use /add Title | genres | year | synopsis with a valid title and release year.");
+    return;
+  }
+
+  const slug = slugifyTitle(title);
+  if (!slug) {
+    await sendMessage(chatId, "Use a title with Latin letters or numbers so it can be used in a URL.");
+    return;
+  }
+
+  const genres = genresText.split(",").map((item) => item.trim()).filter(Boolean).slice(0, 8);
+  const now = new Date().toISOString();
+  const result = await withLibraryLock(async () => {
+    const library = await readLibrary();
+    if (library.shows[slug]) return { exists: true, show: library.shows[slug] };
+    library.shows[slug] = {
+      slug,
+      title,
+      genres: genres.length ? genres : ["Anime"],
+      year,
+      synopsis: synopsis.slice(0, 500),
+      createdAt: now,
+      updatedAt: now,
+    };
+    await writeLibrary(library);
+    return { exists: false, show: library.shows[slug] };
+  });
+
+  if (result.exists) {
+    await sendMessage(chatId, `"${result.show.title}" is already in the episode library. Send its video with: ${result.show.title} | 1 | 720p`);
+    return;
+  }
+
+  await regenerateBotSite();
+  await sendMessage(
+    chatId,
+    `Added "${title}".\nNow send a video or document with caption:\n${title} | 1 | 720p\n\nQualities: ${LIBRARY_QUALITIES.join(", ")}.`
+  );
+}
+
+async function listLibraryShows(chatId) {
+  const library = await readLibrary();
+  const shows = Object.values(library.shows || {});
+  if (!shows.length) {
+    await sendMessage(chatId, `No episode library titles yet.\nAdd one with:\n/add Title | genres | year | synopsis`);
+    return;
+  }
+
+  const lines = shows.slice(0, 30).map((show) => {
+    const count = Object.keys(library.episodes?.[show.slug] || {}).length;
+    return `• ${show.title} (${show.year || "—"}) — ${count} episode${count === 1 ? "" : "s"}`;
+  });
+  if (shows.length > 30) lines.push(`…and ${shows.length - 30} more.`);
+  await sendMessage(chatId, lines.join("\n"));
+}
+
+async function storeEpisode(chatId, message, episode) {
+  const file = extractFile(message);
+  if (!file || (!message.video && !message.document)) {
+    await sendMessage(chatId, "Send the episode as a video or document with caption: Title | episode | quality");
+    return;
+  }
+
+  if (Number(file.size || 0) > MAX_FILE_BYTES) {
+    await sendMessage(chatId, `That file is too large to stream through the Telegram Bot API (max ${formatBytes(MAX_FILE_BYTES)}).`);
+    return;
+  }
+
+  const initial = await readLibrary();
+  if (!initial.shows[episode.slug]) {
+    await sendMessage(chatId, `Title not found. Add it first with:\n/add ${episode.title} | genres | year | synopsis`);
+    return;
+  }
+
+  const now = new Date().toISOString();
+  const result = await withLibraryLock(async () => {
+    const library = await readLibrary();
+    const show = library.shows[episode.slug];
+    if (!show) return null;
+    const key = String(episode.episode);
+    library.episodes[episode.slug] ||= {};
+    library.episodes[episode.slug][key] ||= {};
+    const replaced = Boolean(library.episodes[episode.slug][key][episode.quality]);
+    library.episodes[episode.slug][key][episode.quality] = {
+      fileId: file.fileId,
+      fileSize: Number(file.size || 0),
+      mime: videoMime(file.fileName, file.mime),
+      fileName: safeOriginalName(file.fileName),
+      uploadedAt: now,
+    };
+    show.updatedAt = now;
+    await writeLibrary(library);
+    return { show, replaced };
+  });
+
+  if (!result) {
+    await sendMessage(chatId, "Could not update the episode library. Try /add again.");
+    return;
+  }
+
+  await regenerateBotSite();
+  const slug = encodeURIComponent(episode.slug);
+  const watchUrl = `${PUBLIC_BASE_URL}/watch/${slug}/${episode.episode}?quality=${encodeURIComponent(episode.quality)}`;
+  const downloadUrl = `${PUBLIC_BASE_URL}/episode/${slug}/${episode.episode}/${encodeURIComponent(episode.quality)}`;
+  await sendMessage(
+    chatId,
+    `${result.replaced ? "Replaced" : "Uploaded"} ${result.show.title} — episode ${episode.episode} (${episode.quality}).\n` +
+      `Watch: ${watchUrl}\nDownload: ${downloadUrl}`
+  );
+}
+
+async function generateSite(list, library = emptyLibrary()) {
   await mkdir(SITE_DIR, { recursive: true });
   const groups = groupItems(list);
   const uploadUrl = BOT_USERNAME ? `https://t.me/${encodeURIComponent(BOT_USERNAME)}` : "";
   const uploadCallout = uploadUrl
-    ? `<p class="upload"><a href="${esc(uploadUrl)}" target="_blank" rel="noopener">Upload via Telegram</a><span>Owner only · caption <code>${esc(STORE_CAPTION)} Title | 1080p | Japanese</code></span></p>`
+    ? `<p class="upload"><a href="${esc(uploadUrl)}" target="_blank" rel="noopener">Upload via Telegram</a><span>Owner only · <code>${esc(STORE_CAPTION)} Title | 1080p | Japanese</code> or <code>Title | 1 | 720p</code></span></p>`
     : "";
+  const libraryShows = libraryPublic(library).shows;
+  const libraryCards = libraryShows.map((show) => {
+    const slug = encodeURIComponent(show.slug);
+    const episodes = show.episodes.map((episode) => {
+      const qualities = episode.qualities.map((item) =>
+        `<a href="/watch/${slug}/${episode.number}?quality=${encodeURIComponent(item.quality)}">${esc(item.quality)}</a>`
+      ).join("");
+      const best = episode.qualities[0];
+      const download = best ? `/episode/${slug}/${episode.number}/${encodeURIComponent(best.quality)}` : "#";
+      return `<div class="episode"><span class="episode__num">Ep ${episode.number}</span><span class="episode__qualities">${qualities}</span><a class="episode__download" href="${download}" download>Download</a></div>`;
+    }).join("");
+    const meta = [show.year || "", show.genres.length ? show.genres.join(", ") : ""].filter(Boolean).join(" · ");
+    return `<li class="lib-show">
+      <div class="group__head"><h3>${esc(show.title)}</h3><span class="group__count">${esc(meta)}</span></div>
+      ${show.synopsis ? `<p class="lib-synopsis">${esc(show.synopsis)}</p>` : ""}
+      <div class="episodes">${episodes || '<p class="empty">No episodes yet.</p>'}</div>
+    </li>`;
+  }).join("");
   const cards = groups.map((group) => {
     const options = group.variants.map((item, index) => `
         <a class="option${index === 0 ? " option--best" : ""}" href="${esc(item.downloadPath)}" download>
@@ -297,12 +538,25 @@ async function generateSite(list) {
 body{font-family:system-ui,sans-serif;max-width:900px;margin:2rem auto;padding:0 1rem;background:#05070c;color:#f4f0e6}
 a{color:#9ec1ff;text-decoration:none}
 h1{font-size:1.6rem;margin:0 0 .4rem}
+h2{font-size:1.2rem;margin:2rem 0 .6rem}
+h3{margin:0;font-size:1rem}
 .lede{color:#9aa3b5;font-size:.9rem;line-height:1.5;margin:0 0 1.5rem}
+.section-note{color:#7f889b;font-size:.76rem;line-height:1.5;margin:.2rem 0 .9rem}
 .upload{display:flex;flex-wrap:wrap;align-items:center;gap:.6rem;margin:0 0 1.5rem}
 .upload a{display:inline-flex;align-items:center;padding:.5rem .9rem;border-radius:999px;background:#4d8dff;color:#05070c;font-weight:700;font-size:.8rem}
 .upload span{color:#9aa3b5;font-size:.78rem}
 .upload code{color:#cfe0ff}
-#list{list-style:none;margin:0;padding:0;display:grid;gap:1rem}
+#list,.lib-list{list-style:none;margin:0;padding:0;display:grid;gap:1rem}
+.lib-show{padding:1rem;border:1px solid #26324d;border-radius:14px;background:linear-gradient(145deg,#0d1526,#080b13)}
+.lib-synopsis{color:#c3cad8;font-size:.82rem;line-height:1.5;margin:.5rem 0 0}
+.episodes{display:grid;gap:.4rem;margin-top:.8rem}
+.episode{display:flex;flex-wrap:wrap;align-items:center;gap:.5rem;padding:.45rem .55rem;border:1px solid #1f2a42;border-radius:9px;background:#0a101d}
+.episode__num{color:#c3cad8;font-size:.76rem;font-weight:600;min-width:3rem}
+.episode__qualities{display:flex;flex-wrap:wrap;gap:.3rem}
+.episode__qualities a{padding:.16rem .45rem;border-radius:999px;background:rgba(77,141,255,.18);color:#cfe0ff;font-size:.68rem;font-weight:700}
+.episode__qualities a:hover{background:rgba(77,141,255,.32)}
+.episode__download{margin-left:auto;color:#9ec1ff;font-size:.7rem;font-weight:600}
+@media (max-width:520px){.episode__download{margin-left:0}}
 .group{padding:1rem;border:1px solid #26324d;border-radius:14px;background:linear-gradient(145deg,#0d1526,#080b13)}
 .group__head{display:flex;align-items:baseline;justify-content:space-between;gap:.75rem;margin-bottom:.75rem}
 .group__head h2{font-size:1.05rem;margin:0}
@@ -319,9 +573,13 @@ h1{font-size:1.6rem;margin:0 0 .4rem}
 @media (max-width:520px){.options{grid-template-columns:1fr}.option__size{display:none}}
 </style>
 </head><body>
-<h1>Public downloads</h1>
+<h1>Telegram Anime Bot</h1>
 <p class="lede">Private-upload Telegram bot. Only files owned by / permitted for distribution by the uploader. No copyrighted anime episodes. One title can have several quality/audio variants.</p>
 ${uploadCallout}
+<h2>Episode library</h2>
+<p class="section-note">Owner-uploaded episodes streamed through the bot. Qualities: ${esc(LIBRARY_QUALITIES.join(", "))}.</p>
+<ul class="lib-list">${libraryCards || '<li class="empty">No library episodes yet.</li>'}</ul>
+<h2>Public downloads</h2>
 <ul id="list">${cards || '<li class="empty">No files yet.</li>'}</ul>
 <script>
 (function(){
@@ -385,7 +643,7 @@ async function storeFile(message, file, caption) {
     const list = await readMetadata();
     list.unshift(record);
     await writeMetadata(list);
-    await generateSite(list);
+    await generateSite(list, await readLibrary());
   });
   return record;
 }
@@ -488,14 +746,37 @@ async function handleUpdate(update) {
 
     const caption = captionOf(message);
     if (/^\/(?:start|help)\b/i.test(caption)) {
-      await sendMessage(chatId, storeHelp());
+      await sendMessage(chatId, helpText());
       return;
     }
-    if (!isStoreCaption(caption)) return; // trigger caption
+    if (/^\/add\b/i.test(caption)) {
+      await addLibraryShow(chatId, caption);
+      return;
+    }
+    if (/^\/list\b/i.test(caption)) {
+      await listLibraryShows(chatId);
+      return;
+    }
+    if (!isStoreCaption(caption)) {
+      // Episode uploads: "Title | 1 | 720p"
+      const episode = parseEpisodeCaption(caption);
+      if (episode) {
+        await storeEpisode(chatId, message, episode);
+        return;
+      }
+      // Only respond to unparseable messages that actually contain a file.
+      if (message.video || message.document) {
+        await sendMessage(
+          chatId,
+          `Caption format for the episode library:\nTitle | episode | quality\nExample: Naruto | 1 | 720p\n\nOr use "${STORE_CAPTION} Title | 1080p | Japanese" for a download.`
+        );
+      }
+      return;
+    }
 
     const file = extractFile(message);
     if (!file) {
-      await sendMessage(chatId, storeHelp());
+      await sendMessage(chatId, helpText());
       return;
     }
 
@@ -538,26 +819,30 @@ function send(res, status, body, headers = {}) {
   res.end(body);
 }
 
+function contentDisposition(rawName) {
+  const name = String(rawName || "download").replace(/["\\\r\n]/g, "_");
+  const asciiName = name.replace(/[^\x20-\x7E]/g, "_");
+  let encodedName = asciiName;
+  try {
+    encodedName = encodeURIComponent(name)
+      .replace(/['()*]/g, (char) => `%${char.charCodeAt(0).toString(16).toUpperCase()}`);
+  } catch {
+    /* keep ASCII fallback for malformed Unicode */
+  }
+  return `attachment; filename="${asciiName}"; filename*=UTF-8''${encodedName}`;
+}
+
 async function serveFile(res, filePath, { download, contentType, downloadName } = {}) {
   try {
     const s = await stat(filePath);
     if (!s.isFile()) return send(res, 404, "Not found");
-    const rawName = String(downloadName || path.basename(filePath)).replace(/["\\\r\n]/g, "_");
-    const asciiName = rawName.replace(/[^\x20-\x7E]/g, "_");
-    let encodedName = asciiName;
-    try {
-      encodedName = encodeURIComponent(rawName)
-        .replace(/['()*]/g, (char) => `%${char.charCodeAt(0).toString(16).toUpperCase()}`);
-    } catch {
-      /* keep ASCII fallback for malformed Unicode */
-    }
     res.writeHead(200, {
       "Content-Type": contentType || "application/octet-stream",
       "Content-Length": s.size,
       "X-Content-Type-Options": "nosniff",
       "Access-Control-Allow-Origin": CORS_ORIGIN,
       ...(download ? {
-        "Content-Disposition": `attachment; filename="${asciiName}"; filename*=UTF-8''${encodedName}`,
+        "Content-Disposition": contentDisposition(downloadName || path.basename(filePath)),
       } : {}),
     });
     const stream = createReadStream(filePath);
@@ -569,6 +854,118 @@ async function serveFile(res, filePath, { download, contentType, downloadName } 
   } catch {
     send(res, 404, "Not found");
   }
+}
+
+function libraryMedia(library, slug, episodeNumber, quality) {
+  const show = library.shows?.[slug];
+  const media = library.episodes?.[slug]?.[String(episodeNumber)]?.[quality];
+  if (!show || !media?.fileId) return null;
+  return { show, media };
+}
+
+async function proxyTelegramMedia(req, res, { fileId, mime, downloadName, download }) {
+  let info;
+  try {
+    info = await tgApi("getFile", { file_id: fileId });
+  } catch (error) {
+    console.error(`Telegram getFile failed: ${error.message}`);
+    return send(res, 502, "Could not reach Telegram.");
+  }
+  if (!info?.file_path) return send(res, 404, "Not found");
+
+  const headers = {};
+  const range = String(req.headers.range || "").trim();
+  if (/^bytes=\d*-\d*$/.test(range)) headers.Range = range;
+
+  let upstream;
+  try {
+    upstream = await fetch(`${TG_FILE_API}/${info.file_path}`, { headers });
+  } catch (error) {
+    console.error(`Telegram file fetch failed: ${error.message}`);
+    return send(res, 502, "Could not fetch the file.");
+  }
+
+  if (upstream.status === 416) {
+    res.writeHead(416, {
+      "Content-Range": upstream.headers.get("content-range") || "bytes */*",
+      "Access-Control-Allow-Origin": CORS_ORIGIN,
+    });
+    res.end();
+    return;
+  }
+
+  if (!upstream.ok && upstream.status !== 206) {
+    return send(res, upstream.status === 404 ? 404 : 502, "Could not fetch the file.");
+  }
+
+  const outHeaders = {
+    "Content-Type": upstream.headers.get("content-type") || mime || "application/octet-stream",
+    "X-Content-Type-Options": "nosniff",
+    "Access-Control-Allow-Origin": CORS_ORIGIN,
+    "Accept-Ranges": "bytes",
+    "Cache-Control": "private, max-age=0, must-revalidate",
+  };
+  const length = upstream.headers.get("content-length");
+  if (length) outHeaders["Content-Length"] = length;
+  const contentRange = upstream.headers.get("content-range");
+  if (contentRange) outHeaders["Content-Range"] = contentRange;
+  if (download) outHeaders["Content-Disposition"] = contentDisposition(downloadName);
+
+  res.writeHead(upstream.status, outHeaders);
+  if (req.method === "HEAD" || !upstream.body) {
+    res.end();
+    return;
+  }
+
+  try {
+    await pipeline(Readable.fromWeb(upstream.body), res);
+  } catch (error) {
+    if (!res.destroyed) res.destroy(error);
+  }
+}
+
+function renderWatchPage(show, episodeNumber, selectedQuality, variants) {
+  const slug = encodeURIComponent(show.slug);
+  const qualities = LIBRARY_QUALITIES.filter((quality) => variants[quality]);
+  const quality = qualities.includes(selectedQuality) ? selectedQuality : qualities[0];
+  if (!quality) return "";
+  const streamPath = `/stream/${slug}/${episodeNumber}/${encodeURIComponent(quality)}`;
+  const downloadPath = `/episode/${slug}/${episodeNumber}/${encodeURIComponent(quality)}`;
+  const qualityLinks = qualities.map((item) =>
+    `<a class="${item === quality ? "active" : ""}" href="/watch/${slug}/${episodeNumber}?quality=${encodeURIComponent(item)}"${item === quality ? ' aria-current="true"' : ""}>${esc(item)}</a>`
+  ).join("");
+
+  return `<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>${esc(show.title)} — Episode ${episodeNumber} — Telegram Library</title>
+<style>
+*{box-sizing:border-box}
+body{font-family:system-ui,sans-serif;max-width:900px;margin:2rem auto;padding:0 1rem;background:#05070c;color:#f4f0e6}
+a{color:#9ec1ff;text-decoration:none}
+.back{font-size:.78rem;color:#9aa3b5}
+h1{font-size:1.5rem;margin:1rem 0 .2rem}
+.meta{color:#9aa3b5;font-size:.82rem;margin:0 0 1rem}
+video{display:block;width:100%;max-height:70vh;border-radius:14px;border:1px solid #26324d;background:#000}
+.qualities{display:flex;flex-wrap:wrap;gap:.4rem;margin:1rem 0}
+.qualities a{padding:.35rem .75rem;border:1px solid #26324d;border-radius:999px;color:#cfe0ff;font-size:.76rem}
+.qualities a.active{background:#4d8dff;border-color:#4d8dff;color:#05070c;font-weight:700}
+.actions{display:flex;flex-wrap:wrap;gap:.6rem}
+.actions a{padding:.55rem .9rem;border-radius:999px;border:1px solid #26324d;font-size:.8rem}
+.actions a.primary{background:#4d8dff;border-color:#4d8dff;color:#05070c;font-weight:700}
+.note{color:#7f889b;font-size:.72rem;line-height:1.5;margin-top:1.5rem}
+</style>
+</head><body>
+<a class="back" href="/">← Telegram library</a>
+<h1>${esc(show.title)}</h1>
+<p class="meta">Episode ${episodeNumber} · ${esc(quality)}${show.year ? ` · ${esc(show.year)}` : ""}</p>
+<video controls playsinline preload="metadata" src="${streamPath}"></video>
+<div class="qualities" aria-label="Video quality">${qualityLinks}</div>
+<div class="actions">
+  <a class="primary" href="${downloadPath}" download>Download episode</a>
+  <a href="/">All titles</a>
+</div>
+<p class="note">Only files owned by / permitted for distribution by the uploader. No copyrighted anime episodes. Streaming uses the Telegram Bot API; availability depends on Telegram's file limits.</p>
+</body></html>`;
 }
 
 const server = http.createServer(async (req, res) => {
@@ -583,6 +980,54 @@ const server = http.createServer(async (req, res) => {
       return send(res, 200, JSON.stringify({ username: BOT_USERNAME, uploadUrl }), {
         "Content-Type": "application/json; charset=utf-8",
         "Cache-Control": "no-store",
+      });
+    }
+
+    if (req.method === "GET" && pathname === "/library.json") {
+      const library = await readLibrary();
+      return send(res, 200, JSON.stringify(libraryPublic(library)), {
+        "Content-Type": "application/json; charset=utf-8",
+        "Cache-Control": "no-store",
+      });
+    }
+
+    if (req.method === "GET" && pathname.startsWith("/watch/")) {
+      const parts = pathname.split("/").filter(Boolean);
+      const episodeNumber = Number(parts[2]);
+      const library = await readLibrary();
+      const show = parts.length === 3 && /^[a-z0-9-]{1,64}$/.test(parts[1]) ? library.shows[parts[1]] : null;
+      const variants = show ? library.episodes?.[show.slug]?.[String(episodeNumber)] || {} : {};
+      if (!show || !Number.isInteger(episodeNumber) || episodeNumber < 1 || !Object.keys(variants).length) {
+        return send(res, 404, "Not found");
+      }
+      return send(res, 200, renderWatchPage(show, episodeNumber, url.searchParams.get("quality") || "", variants), {
+        "Content-Type": "text/html; charset=utf-8",
+        "Cache-Control": "no-store",
+      });
+    }
+
+    if ((req.method === "GET" || req.method === "HEAD") && (pathname.startsWith("/stream/") || pathname.startsWith("/episode/"))) {
+      const parts = pathname.split("/").filter(Boolean);
+      const episodeNumber = Number(parts[2]);
+      const quality = parts[3];
+      if (
+        parts.length !== 4 ||
+        !/^[a-z0-9-]{1,64}$/.test(parts[1]) ||
+        !Number.isInteger(episodeNumber) ||
+        episodeNumber < 1 ||
+        !LIBRARY_QUALITIES.includes(quality)
+      ) {
+        return send(res, 404, "Not found");
+      }
+      const library = await readLibrary();
+      const entry = libraryMedia(library, parts[1], episodeNumber, quality);
+      if (!entry) return send(res, 404, "Not found");
+      const download = pathname.startsWith("/episode/");
+      return proxyTelegramMedia(req, res, {
+        fileId: entry.media.fileId,
+        mime: entry.media.mime,
+        downloadName: episodeDownloadName(entry.show, episodeNumber, quality, entry.media.fileName),
+        download,
       });
     }
 
@@ -719,7 +1164,7 @@ async function start() {
   if (BOT_MODE === "webhook" || BOT_MODE === "polling") {
     await loadBotIdentity();
   }
-  await generateSite(await readMetadata());
+  await generateSite(await readMetadata(), await readLibrary());
 
   if (BOT_MODE === "webhook") await setupWebhook();
 
