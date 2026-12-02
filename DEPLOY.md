@@ -92,13 +92,15 @@ Notes:
 
 The root `render.yaml` is a Render Blueprint for the monorepo. It sets `rootDir: telegram-anime-bot`.
 
+One-click Blueprint: <https://render.com/deploy?repo=https://github.com/blackdevil320-art/anime-library-v2>
+
 1. Render Dashboard → **New** → **Blueprint**.
-2. Connect GitHub and select the `anime-library` repo.
+2. Connect GitHub and select the `anime-library-v2` repo.
 3. Render finds `render.yaml` at the repo root. Click **Apply**.
 4. When prompted, enter:
    - `TELEGRAM_BOT_TOKEN` — the **rotated** token
    - `TELEGRAM_OWNER_ID` — `7052452966`
-   - `TELEGRAM_WEBHOOK_SECRET` — a long random string
+   - `TELEGRAM_WEBHOOK_SECRET` is generated automatically by Render.
 5. Wait for the first deploy. Open:
 
 ```text

@@ -40,6 +40,8 @@ In VS Code, the **Live Server** extension also works.
 
 The Anime Library site is fully static. The optional Telegram bot in `telegram-anime-bot/` is a **separate Node backend** and is not published with the static site. It accepts owner-only private uploads and publishes grouped quality/audio download options.
 
+[![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/blackdevil320-art/anime-library-v2)
+
 See **[DEPLOY.md](DEPLOY.md)** for the full GitHub Pages + Render runbook, or deploy the static folder to:
 
 - **GitHub Pages** — the included `.github/workflows/pages.yml` publishes only the static files.
