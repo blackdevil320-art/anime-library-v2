@@ -53,6 +53,37 @@ BOT_MODE=polling
 npm start
 ```
 
+### Run on this PC with a public link (polling + Cloudflare tunnel)
+
+You do not need a paid host to try the full site. The bot can run here and a
+Cloudflare quick tunnel gives it a temporary HTTPS URL:
+
+1. In Telegram, open `@BotFather` → `/revoke` → choose the bot → copy the **new** token. (Do this if a token was ever pasted into a chat.)
+2. Open `telegram-anime-bot/.env` and paste the token after `TELEGRAM_BOT_TOKEN=`. Keep `BOT_MODE=polling`.
+3. Download cloudflared once:
+
+   ```powershell
+   New-Item -ItemType Directory -Force .tools | Out-Null
+   curl.exe -L -o .tools\cloudflared.exe https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-windows-amd64.exe
+   ```
+
+4. Start everything:
+
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File .\start-local.ps1
+   ```
+
+5. The script prints a **Bot URL** and a **Live feed** link. Open the feed link once; the page saves the bot URL in `localStorage`.
+6. Keep the window open. `Ctrl+C` stops the bot and the tunnel.
+
+Notes:
+
+- The quick-tunnel URL changes every restart. Rerun the script and open the new feed link.
+- Polling clears any leftover Telegram webhook automatically, so switching from Render to local does not hit `409 Conflict`.
+- `/health`, `/data.json`, `/library.json`, `/bot.json`, `/watch/...`, `/stream/...`, and `/download/...` all work through the tunnel.
+- Close the window (or press `Ctrl+C`) when done. The bot does not run while the PC is off or asleep.
+- Uploads still use Telegram; the website only reads the bot's public endpoints.
+
 ## 3. Use
 
 Private-message your bot from the owner account. There are two upload flows.

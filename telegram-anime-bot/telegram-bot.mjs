@@ -1139,6 +1139,15 @@ async function setupWebhook() {
 }
 
 async function polling() {
+  // A leftover webhook blocks getUpdates with 409 Conflict. Clear it first so
+  // switching a deployed bot to local polling just works.
+  try {
+    await tgApi("deleteWebhook", { drop_pending_updates: false });
+    console.log("Polling mode: webhook cleared.");
+  } catch (error) {
+    console.error(`Could not clear webhook: ${error.message}`);
+  }
+
   let offset = 0;
   // eslint-disable-next-line no-constant-condition
   while (true) {

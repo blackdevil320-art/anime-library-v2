@@ -4,3 +4,9 @@ node_modules/
 data/
 site/
 *.log
+
+# Local tunnel tool and runtime files
+.tools/
+.local-bot-url.txt
+cloudflared.out.log
+cloudflared.err.log

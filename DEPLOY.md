@@ -138,6 +138,31 @@ What `render.yaml` does:
 - [ ] A private `store` upload works and the file survives a restart (disk attached)
 - [ ] An `/add` title + episode upload plays via `/watch/...` and downloads via `/episode/...`
 
+### Option B: run the bot on this PC (free, temporary)
+
+Skip Render while testing. The bot runs in **polling** mode and a Cloudflare quick tunnel gives it a temporary HTTPS URL:
+
+1. `@BotFather` → `/revoke` → choose the bot → copy the new token.
+2. Open `telegram-anime-bot/.env` and paste it after `TELEGRAM_BOT_TOKEN=`. Keep `BOT_MODE=polling`.
+3. Download cloudflared once (already downloaded if `.tools/cloudflared.exe` exists):
+
+   ```powershell
+   New-Item -ItemType Directory -Force telegram-anime-bot/.tools | Out-Null
+   curl.exe -L -o telegram-anime-bot/.tools/cloudflared.exe https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-windows-amd64.exe
+   ```
+
+4. Start the bot and tunnel:
+
+   ```powershell
+   cd telegram-anime-bot
+   powershell -ExecutionPolicy Bypass -File .\start-local.ps1
+   ```
+
+5. Open the printed **Live feed** link once. The page saves the bot URL in `localStorage`.
+6. Keep the window open. `Ctrl+C` stops both processes.
+
+> The quick-tunnel URL changes every restart. The PC must stay on and awake. Downloads and `library.json` live in `telegram-anime-bot/data/` (gitignored). Polling clears any leftover webhook automatically, so switching from Render does not cause `409 Conflict`.
+
 ---
 
 ## 4. Connect the website to the bot
