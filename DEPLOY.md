@@ -154,6 +154,7 @@ The page saves the bot URL in `localStorage`, so you only need the query paramet
 - listens on `WS /ws` and `GET /events` for live updates
 - shows an episode library with quality watch links and best-quality downloads
 - groups files by title and shows every quality/audio download option
+- opens a quality dialog with file sizes, a short prepare step, and a direct download button
 - links downloads to `/download/<id>` (friendly `Title [1080p] [Japanese].ext` filename)
 - shows an **Upload via Telegram** button (from `/bot.json`) that opens your bot's private chat
 
@@ -204,7 +205,7 @@ store Test file | 720p | English Dub
 ```
 
 4. Check `/data.json` and the feed page; both should show one title with two download options.
-5. Click a download option and confirm the file downloads with a friendly filename.
+5. Click a download option, choose a quality in the dialog, wait for **Your download is ready**, and confirm the file downloads with a friendly filename.
 6. Confirm the **Upload via Telegram** button appears on the feed (it needs `/bot.json`, which uses `getMe`). If it is missing, check the Render logs for the bot username warning.
 
 Quality tags: `2160p`/`4k`, `1440p`/`2k`, `1080p`, `720p`, `480p`, `360p`, `240p` for downloads; the episode library supports `480p`, `720p`, and `1080p`. The bot does **not** transcode or mux audio; tags are labels, and each upload is a separate file. For multi-audio, upload a file that already has multiple tracks and tag it `Multi Audio`.

@@ -13,10 +13,11 @@ A cinematic anime discovery and watchlist site built with plain HTML, CSS, and J
 - **Detail pages** — banner, poster, synopsis, stats, tags, characters, official trailer, recommendations, related titles, and legal streaming links.
 - **Watch page** — custom player for official YouTube trailers with play/pause, mute, seek, fullscreen, and a **quality selector** (Auto / 1080p / 720p / 480p / 360p). Your preference is saved.
 - **My Shelf** — local watchlist with statuses (Watching, Planned, Completed, Dropped), episode progress steppers, filters, sorting, and stats. Stored in `localStorage`.
-- **Telegram downloads** — optional owner-only bot feed with quality/audio download variants and an episode library streamed from Telegram file IDs.
+- **Telegram downloads** — optional owner-only bot feed with quality/audio download variants, a size-labelled quality dialog with a prepare/ready step, and an episode library streamed from Telegram file IDs.
 - **Search overlay** — live results with keyboard navigation (`/` to open, arrows, Enter, Esc).
 - **Random anime** — "Surprise me" button in the header and on the home page.
 - **Liquid-glass controls** — frosted icon buttons with specular highlights, hover sheen, and a click ripple.
+- **Cinematic motion** — staggered card reveals, poster shine on hover, sequenced hero copy, animated nav icons, and animated download states.
 - Responsive layout, skeleton loaders, error/retry states, reduced-motion support, and focus-visible styling.
 
 ## Run locally

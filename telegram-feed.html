@@ -65,6 +65,38 @@
     </section>
   </main>
 
+  <dialog class="download-gate" id="download-gate" aria-labelledby="download-gate-title">
+    <span class="download-gate__aura" aria-hidden="true"></span>
+    <button class="download-gate__close" type="button" data-download-close aria-label="Close download dialog">✕</button>
+    <div class="download-gate__body">
+      <p class="download-gate__eyebrow"><span class="download-gate__pulse" aria-hidden="true"></span> Secure download</p>
+      <h2 class="download-gate__title" id="download-gate-title">Download</h2>
+      <p class="download-gate__meta" id="download-gate-meta"></p>
+
+      <div class="download-gate__qualities" id="download-gate-qualities" role="group" aria-label="Choose download quality"></div>
+
+      <div class="download-gate__progress" id="download-gate-progress" role="status" aria-live="polite" hidden>
+        <div class="download-gate__spinner" aria-hidden="true"></div>
+        <p>Preparing your download…</p>
+        <div class="download-gate__bar" aria-hidden="true"><span></span></div>
+      </div>
+
+      <div class="download-gate__ready" id="download-gate-ready" aria-live="polite" hidden>
+        <div class="download-gate__check" aria-hidden="true">✓</div>
+        <p class="download-gate__ready-title">Your download is ready</p>
+        <p class="download-gate__file" id="download-gate-file"></p>
+        <a class="btn btn--gold download-gate__cta" id="download-gate-link" href="#" download>Download now</a>
+        <div class="download-gate__secondary">
+          <button class="btn btn--quiet btn--sm" id="download-gate-copy" type="button">Copy link</button>
+          <button class="btn btn--quiet btn--sm" id="download-gate-back" type="button" hidden>Change quality</button>
+          <a class="btn btn--ghost btn--sm" id="download-gate-watch" href="#" target="_blank" rel="noopener" hidden>Watch instead</a>
+        </div>
+      </div>
+
+      <p class="download-gate__note">Direct from your Telegram bot · No ads or redirects</p>
+    </div>
+  </dialog>
+
   <script type="module">
     import { initPress } from "./js/press.js";
 
@@ -98,6 +130,25 @@
     const libraryEmptyEl = document.getElementById("library-empty");
     const uploadLink = document.getElementById("upload-link");
     const uploadNote = document.getElementById("upload-note");
+
+    const downloadGate = document.getElementById("download-gate");
+    const gateTitle = document.getElementById("download-gate-title");
+    const gateMeta = document.getElementById("download-gate-meta");
+    const gateQualities = document.getElementById("download-gate-qualities");
+    const gateProgress = document.getElementById("download-gate-progress");
+    const gateReady = document.getElementById("download-gate-ready");
+    const gateFile = document.getElementById("download-gate-file");
+    const gateLink = document.getElementById("download-gate-link");
+    const gateCopy = document.getElementById("download-gate-copy");
+    const gateBack = document.getElementById("download-gate-back");
+    const gateWatch = document.getElementById("download-gate-watch");
+
+    const downloadRegistry = new Map();
+    let downloadKeySeq = 0;
+    let gateRecord = null;
+    let gateSelected = null;
+    let gateTimer = 0;
+    let gateCopyTimer = 0;
 
     const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({
       "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"
@@ -143,6 +194,142 @@
       return `${base}${path.startsWith("/") ? "" : "/"}${path}`;
     }
 
+    function registerDownload(record) {
+      const key = `download-${++downloadKeySeq}`;
+      downloadRegistry.set(key, record);
+      return key;
+    }
+
+    function openDownloadGate(record, preselectIndex = null) {
+      if (!downloadGate || typeof downloadGate.showModal !== "function") return false;
+
+      gateRecord = record;
+      gateSelected = null;
+      clearTimeout(gateTimer);
+      clearTimeout(gateCopyTimer);
+      gateTimer = 0;
+      gateTitle.textContent = record.title || "Download";
+      gateMeta.textContent = record.meta || "";
+      gateQualities.hidden = false;
+      gateProgress.hidden = true;
+      gateReady.hidden = true;
+      const watchHref = record.watchUrl || (record.watchBase
+        ? `${record.watchBase}?quality=${encodeURIComponent(record.options?.[0]?.quality || "1080p")}`
+        : "");
+      gateWatch.hidden = !watchHref;
+      gateWatch.href = watchHref || "#";
+      gateCopy.textContent = "Copy link";
+      gateFile.textContent = "";
+      gateLink.href = "#";
+      gateQualities.innerHTML = (record.options || []).map((option, index) => {
+        const details = [option.audio, formatBytes(option.size)].filter(Boolean).join(" · ");
+        return `
+          <button class="download-quality${index === 0 ? " download-quality--best" : ""}" type="button"
+            data-quality-index="${index}" style="--q-index:${index}">
+            <span class="download-quality__label">${esc(option.quality || "Original")}</span>
+            ${index === 0 ? '<span class="download-quality__tag">Best</span>' : ""}
+            <span class="download-quality__size">${esc(details)}</span>
+            <span class="download-quality__arrow" aria-hidden="true">↓</span>
+          </button>`;
+      }).join("");
+
+      if (!downloadGate.open) downloadGate.showModal();
+      if (Number.isInteger(preselectIndex)) startDownload(preselectIndex);
+      return true;
+    }
+
+    function startDownload(index) {
+      const option = gateRecord?.options?.[index];
+      if (!option) return;
+
+      gateSelected = option;
+      clearTimeout(gateTimer);
+      gateQualities.hidden = true;
+      gateReady.hidden = true;
+      gateProgress.hidden = false;
+      gateBack.hidden = (gateRecord.options || []).length < 2;
+      if (gateRecord.watchBase) {
+        gateWatch.href = `${gateRecord.watchBase}?quality=${encodeURIComponent(option.quality || "1080p")}`;
+      }
+
+      const bar = gateProgress.querySelector(".download-gate__bar span");
+      if (bar) {
+        bar.style.animation = "none";
+        void bar.offsetWidth;
+        bar.style.animation = "";
+      }
+
+      gateTimer = window.setTimeout(() => {
+        gateProgress.hidden = true;
+        gateReady.hidden = false;
+        gateLink.href = option.url;
+        gateLink.textContent = `Download ${option.quality || "file"}`;
+        gateFile.textContent = [
+          gateRecord.title,
+          gateRecord.episode ? `Episode ${gateRecord.episode}` : "",
+          option.quality,
+          option.audio,
+          formatBytes(option.size),
+        ].filter(Boolean).join(" · ");
+      }, 1600);
+    }
+
+    function resetDownloadGate() {
+      clearTimeout(gateTimer);
+      clearTimeout(gateCopyTimer);
+      gateTimer = 0;
+      gateRecord = null;
+      gateSelected = null;
+    }
+
+    if (downloadGate) {
+      gateQualities.addEventListener("click", (event) => {
+        const button = event.target.closest("[data-quality-index]");
+        if (button) startDownload(Number(button.dataset.qualityIndex));
+      });
+
+      gateCopy.addEventListener("click", async () => {
+        if (!gateSelected?.url) return;
+        clearTimeout(gateCopyTimer);
+        try {
+          await navigator.clipboard.writeText(gateSelected.url);
+          gateCopy.textContent = "Copied!";
+        } catch {
+          gateCopy.textContent = "Copy failed";
+        }
+        gateCopyTimer = window.setTimeout(() => { gateCopy.textContent = "Copy link"; }, 1800);
+      });
+
+      gateBack.addEventListener("click", () => {
+        clearTimeout(gateTimer);
+        gateSelected = null;
+        gateProgress.hidden = true;
+        gateReady.hidden = true;
+        gateQualities.hidden = false;
+      });
+
+      downloadGate.querySelectorAll("[data-download-close]").forEach((button) => {
+        button.addEventListener("click", () => downloadGate.close());
+      });
+
+      downloadGate.addEventListener("click", (event) => {
+        if (event.target === downloadGate) downloadGate.close();
+      });
+
+      downloadGate.addEventListener("close", resetDownloadGate);
+    }
+
+    document.addEventListener("click", (event) => {
+      if (event.defaultPrevented || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+      const trigger = event.target.closest("[data-download-key]");
+      if (!trigger) return;
+      const record = downloadRegistry.get(trigger.dataset.downloadKey);
+      if (!record) return;
+      const index = trigger.dataset.downloadIndex;
+      const opened = openDownloadGate(record, index === undefined ? null : Number(index));
+      if (opened) event.preventDefault();
+    });
+
     function groupItems(items) {
       const groups = new Map();
       for (const item of items) {
@@ -185,8 +372,19 @@
       emptyEl.hidden = items.length !== 0;
 
       listEl.innerHTML = groups.map((group) => {
+        const downloadKey = registerDownload({
+          title: group.title,
+          meta: `${group.variants.length} download option${group.variants.length === 1 ? "" : "s"}`,
+          options: group.variants.map((item) => ({
+            quality: item.quality || "Original",
+            audio: item.audio || "",
+            size: item.size,
+            url: downloadUrl(item),
+          })),
+        });
         const options = group.variants.map((item, index) => `
-          <a class="download-option${index === 0 ? " download-option--best" : ""}" href="${esc(downloadUrl(item))}" download>
+          <a class="download-option${index === 0 ? " download-option--best" : ""}" href="${esc(downloadUrl(item))}" download
+            data-download-key="${downloadKey}" data-download-index="${index}">
             <span class="download-option__quality">${esc(item.quality || "Original")}</span>
             <span class="download-option__audio">${esc(item.audio || "Original audio")}</span>
             <span class="download-option__size">${esc(formatBytes(item.size))}</span>
@@ -230,11 +428,25 @@
             </a>`;
           }).join("");
           const download = best ? downloadUrl(best) : "";
+          const downloadKey = qualities.length
+            ? registerDownload({
+                title,
+                episode: episode.number,
+                meta: `Episode ${episode.number} · ${qualities.length} quality option${qualities.length === 1 ? "" : "s"}`,
+                watchBase: `${base}/watch/${encodeURIComponent(show.slug)}/${episode.number}`,
+                options: qualities.map((item) => ({
+                  quality: item.quality,
+                  size: item.size,
+                  url: downloadUrl(item),
+                })),
+              })
+            : "";
           return `
             <div class="episode-row">
               <span class="episode-row__num">Ep ${String(episode.number).padStart(2, "0")}</span>
               <div class="episode-row__qualities">${chips}</div>
               ${download ? `<a class="episode-row__download" href="${esc(download)}" download
+                data-download-key="${downloadKey}"
                 aria-label="Download episode ${episode.number} in ${esc(best.quality)}">Download ↓</a>` : ""}
             </div>`;
         }).join("");

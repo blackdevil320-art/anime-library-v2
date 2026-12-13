@@ -1,6 +1,7 @@
 /* ============ Buttons ============ */
 .btn {
   position: relative;
+  isolation: isolate;
   overflow: hidden;
   display: inline-flex;
   align-items: center;
@@ -24,6 +25,21 @@
 
 .btn:active {
   transform: translateY(0) scale(0.98);
+}
+
+.btn::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: -40% -55%;
+  background: linear-gradient(105deg, transparent 40%, rgba(255, 255, 255, 0.2) 50%, transparent 60%);
+  transform: translateX(-58%) rotate(8deg);
+  transition: transform 0.75s var(--ease);
+  pointer-events: none;
+}
+
+.btn:hover::before {
+  transform: translateX(58%) rotate(8deg);
 }
 
 .btn--gold {
@@ -313,6 +329,17 @@
   color: var(--gold-bright);
 }
 
+.nav__link.is-active .nav__icon {
+  box-shadow: 0 0 16px rgba(77, 141, 255, 0.24);
+  animation: nav-glow 2.8s var(--ease) infinite;
+}
+
+@keyframes nav-glow {
+  50% {
+    box-shadow: 0 0 22px rgba(77, 141, 255, 0.42), 0 0 0 3px rgba(77, 141, 255, 0.06);
+  }
+}
+
 .nav__link.is-active::after {
   content: "";
   position: absolute;
@@ -571,6 +598,21 @@
   opacity: 0;
 }
 
+.card__link::after {
+  content: "";
+  position: absolute;
+  inset: -30% -70%;
+  z-index: 1;
+  background: linear-gradient(105deg, transparent 40%, rgba(255, 255, 255, 0.16) 50%, transparent 60%);
+  transform: translateX(-62%) rotate(8deg);
+  transition: transform 0.85s var(--ease);
+  pointer-events: none;
+}
+
+.card:hover .card__link::after {
+  transform: translateX(62%) rotate(8deg);
+}
+
 .card__gradient {
   position: absolute;
   inset: 0;
@@ -696,6 +738,10 @@
   transform: translateY(-5px);
   box-shadow: 0 22px 46px rgba(0, 0, 0, 0.6), 0 0 0 1px rgba(77, 141, 255, 0.38),
     var(--shadow-gold);
+}
+
+.card:active .card__poster {
+  transform: translateY(-2px) scale(0.985);
 }
 
 .card:hover .card__link img {
@@ -856,6 +902,50 @@
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(158px, 1fr));
   gap: 1.5rem 0.95rem;
+}
+
+:is(.media-grid, .shelf-track) .card.reveal:nth-child(2) {
+  transition-delay: 20ms;
+}
+
+:is(.media-grid, .shelf-track) .card.reveal:nth-child(3) {
+  transition-delay: 40ms;
+}
+
+:is(.media-grid, .shelf-track) .card.reveal:nth-child(4) {
+  transition-delay: 60ms;
+}
+
+:is(.media-grid, .shelf-track) .card.reveal:nth-child(5) {
+  transition-delay: 80ms;
+}
+
+:is(.media-grid, .shelf-track) .card.reveal:nth-child(6) {
+  transition-delay: 100ms;
+}
+
+:is(.media-grid, .shelf-track) .card.reveal:nth-child(7) {
+  transition-delay: 120ms;
+}
+
+:is(.media-grid, .shelf-track) .card.reveal:nth-child(8) {
+  transition-delay: 140ms;
+}
+
+:is(.media-grid, .shelf-track) .card.reveal:nth-child(9) {
+  transition-delay: 160ms;
+}
+
+:is(.media-grid, .shelf-track) .card.reveal:nth-child(10) {
+  transition-delay: 180ms;
+}
+
+:is(.media-grid, .shelf-track) .card.reveal:nth-child(11) {
+  transition-delay: 200ms;
+}
+
+:is(.media-grid, .shelf-track) .card.reveal:nth-child(12) {
+  transition-delay: 220ms;
 }
 
 /* ============ Skeleton ============ */

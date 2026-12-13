@@ -5,6 +5,8 @@ const PRESS_TARGETS = [
   ".btn",
   ".card__poster",
   ".download-option",
+  ".download-quality",
+  ".episode-chip",
   ".trailer-card",
   ".shelf-arrow",
   ".shelf-item__poster",
