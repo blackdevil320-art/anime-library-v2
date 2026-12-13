@@ -67,7 +67,7 @@ Cloudflare quick tunnel gives it a temporary HTTPS URL:
    curl.exe -L -o .tools\cloudflared.exe https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-windows-amd64.exe
    ```
 
-4. Start everything:
+4. Start everything by double-clicking `start-local.cmd`, or from PowerShell:
 
    ```powershell
    powershell -ExecutionPolicy Bypass -File .\start-local.ps1
