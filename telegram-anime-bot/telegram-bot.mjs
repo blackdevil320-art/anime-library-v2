@@ -1129,6 +1129,32 @@ server.on("upgrade", (req, socket) => {
 });
 
 /* ---------------- Startup ---------------- */
+async function setupCommands() {
+  const commands = [
+    { command: "start", description: "Start the bot" },
+    { command: "help", description: "Show upload help" },
+    { command: "add", description: "Add a title (owner): /add Title | genres | year | synopsis" },
+    { command: "list", description: "List episode-library titles (owner)" },
+  ];
+
+  // Show the menu only in the owner's private chat when possible. If Telegram
+  // has never seen that chat, fall back to the default scope.
+  try {
+    await tgApi("setMyCommands", {
+      commands,
+      scope: { type: "chat", chat_id: OWNER_ID },
+    });
+    console.log("Bot command menu set for the owner chat.");
+  } catch (error) {
+    try {
+      await tgApi("setMyCommands", { commands });
+      console.log("Bot command menu set globally.");
+    } catch (fallbackError) {
+      console.error(`Could not set bot commands: ${fallbackError.message}`);
+    }
+  }
+}
+
 async function setupWebhook() {
   await tgApi("setWebhook", {
     url: WEBHOOK_URL,
@@ -1172,6 +1198,7 @@ async function start() {
   await ensureDirs();
   if (BOT_MODE === "webhook" || BOT_MODE === "polling") {
     await loadBotIdentity();
+    await setupCommands();
   }
   await generateSite(await readMetadata(), await readLibrary());
 
