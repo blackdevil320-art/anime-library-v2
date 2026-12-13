@@ -117,6 +117,16 @@ function isStoreCaption(caption) {
 
 function helpText() {
   return `Telegram uploader\n\n` +
+    `Commands:\n` +
+    `/start, /help - this help\n` +
+    `/add Title | genres | year | synopsis - add a title\n` +
+    `/add_post ... - alias of /add\n` +
+    `/list - list titles\n` +
+    `/episodes Title - episodes and watch links\n` +
+    `/search query - search library + downloads\n` +
+    `/downloads - latest public downloads\n` +
+    `/stats - library and download counts\n` +
+    `/id - show Telegram IDs\n\n` +
     `Downloads (stored on the bot):\n` +
     `${STORE_CAPTION} Title | 1080p | Japanese\n\n` +
     `Episode library (streamed from Telegram):\n` +
@@ -432,6 +442,174 @@ async function listLibraryShows(chatId) {
   await sendMessage(chatId, lines.join("\n"));
 }
 
+function normalizeSearch(value) {
+  return String(value || "")
+    .toLowerCase()
+    .normalize("NFKD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .trim();
+}
+
+function searchableShow(show) {
+  return normalizeSearch(
+    `${show.title || ""} ${Array.isArray(show.genres) ? show.genres.join(" ") : ""} ${show.year || ""} ${show.slug || ""}`
+  );
+}
+
+function episodeNumbers(library, show) {
+  return Object.keys(library.episodes?.[show.slug] || {})
+    .map(Number)
+    .filter((number) => Number.isInteger(number) && number > 0)
+    .sort((a, b) => a - b);
+}
+
+function commandArg(text, command) {
+  const match = new RegExp(`^/${command}(?:@\\w+)?\\s*([\\s\\S]*)$`, "i").exec(String(text || ""));
+  return match ? match[1].trim() : "";
+}
+
+function formatDuration(seconds) {
+  const value = Math.max(0, Math.floor(Number(seconds) || 0));
+  const days = Math.floor(value / 86400);
+  const hours = Math.floor((value % 86400) / 3600);
+  const minutes = Math.floor((value % 3600) / 60);
+  if (days) return `${days}d ${hours}h`;
+  if (hours) return `${hours}h ${minutes}m`;
+  return `${minutes}m`;
+}
+
+async function searchLibrary(chatId, query) {
+  const term = String(query || "").trim();
+  if (!term) {
+    await sendMessage(chatId, "Usage: /search <title or genre>\nExample: /search apothecary");
+    return;
+  }
+
+  const normalized = normalizeSearch(term);
+  const [library, list] = await Promise.all([readLibrary(), readMetadata()]);
+  const shows = Object.values(library.shows || {});
+  const showMatches = shows.filter((show) => searchableShow(show).includes(normalized)).slice(0, 6);
+  const groups = groupItems(list)
+    .filter((group) => normalizeSearch(`${group.title} ${group.key}`).includes(normalized))
+    .slice(0, 6);
+
+  const lines = [];
+  if (showMatches.length) {
+    lines.push("Episode library:");
+    for (const show of showMatches) {
+      const episodes = episodeNumbers(library, show);
+      const first = episodes[0];
+      lines.push(`- ${show.title} (${show.year || "-"}) - ${episodes.length} episode${episodes.length === 1 ? "" : "s"}`);
+      if (first) lines.push(`  ${PUBLIC_BASE_URL}/watch/${encodeURIComponent(show.slug)}/${first}`);
+    }
+  }
+  if (groups.length) {
+    if (lines.length) lines.push("");
+    lines.push("Public downloads:");
+    for (const group of groups) {
+      const best = group.best || {};
+      const details = [best.quality, best.audio, formatBytes(best.size)].filter(Boolean);
+      lines.push(
+        `- ${group.title}${details.length ? ` - ${details.join(" - ")}` : ""} (${group.variants.length} file${group.variants.length === 1 ? "" : "s"})`
+      );
+      if (best.downloadPath) lines.push(`  ${PUBLIC_BASE_URL}${best.downloadPath}`);
+    }
+  }
+  if (!lines.length) lines.push(`No matches for "${term}".`);
+  await sendMessage(chatId, lines.join("\n").slice(0, 3900));
+}
+
+async function listShowEpisodes(chatId, query) {
+  const term = String(query || "").trim();
+  if (!term) {
+    await sendMessage(chatId, "Usage: /episodes <title>\nExample: /episodes apothecary");
+    return;
+  }
+
+  const normalized = normalizeSearch(term);
+  const library = await readLibrary();
+  const matches = Object.values(library.shows || {}).filter((show) => searchableShow(show).includes(normalized));
+  if (!matches.length) {
+    await sendMessage(chatId, `No title matches "${term}". Use /list to see titles.`);
+    return;
+  }
+  if (matches.length > 1) {
+    const lines = [`Multiple titles match "${term}":`];
+    for (const show of matches.slice(0, 12)) lines.push(`- ${show.title} (${show.year || "-"})`);
+    lines.push("Use a more specific title.");
+    await sendMessage(chatId, lines.join("\n"));
+    return;
+  }
+
+  const show = matches[0];
+  const episodes = episodeNumbers(library, show);
+  if (!episodes.length) {
+    await sendMessage(chatId, `${show.title} has no episodes yet.\nUpload one as: ${show.title} | 1 | 720p`);
+    return;
+  }
+
+  const lines = [`${show.title} (${show.year || "-"}) - ${episodes.length} episode${episodes.length === 1 ? "" : "s"}`];
+  for (const number of episodes.slice(0, 25)) {
+    const qualities = Object.keys(library.episodes?.[show.slug]?.[String(number)] || {})
+      .sort((a, b) => qualityRank(b) - qualityRank(a));
+    lines.push(`Episode ${number}: ${qualities.join(" / ") || "-"}`);
+    const suffix = qualities[0] ? `?quality=${encodeURIComponent(qualities[0])}` : "";
+    lines.push(`  ${PUBLIC_BASE_URL}/watch/${encodeURIComponent(show.slug)}/${number}${suffix}`);
+  }
+  if (episodes.length > 25) lines.push(`...and ${episodes.length - 25} more.`);
+  await sendMessage(chatId, lines.join("\n").slice(0, 3900));
+}
+
+async function listPublicDownloads(chatId) {
+  const list = await readMetadata();
+  const groups = groupItems(list);
+  if (!groups.length) {
+    await sendMessage(chatId, `No public downloads yet.\nUpload one with:\n${STORE_CAPTION} Title | 1080p | Japanese`);
+    return;
+  }
+
+  const lines = [`Public downloads - ${list.length} file${list.length === 1 ? "" : "s"} / ${groups.length} title${groups.length === 1 ? "" : "s"}`];
+  for (const group of groups.slice(0, 12)) {
+    const best = group.best || {};
+    const details = [best.quality, best.audio, formatBytes(best.size)].filter(Boolean);
+    lines.push(`- ${group.title}${details.length ? ` - ${details.join(" - ")}` : ""} (${group.variants.length} file${group.variants.length === 1 ? "" : "s"})`);
+    if (best.downloadPath) lines.push(`  ${PUBLIC_BASE_URL}${best.downloadPath}`);
+  }
+  if (groups.length > 12) lines.push(`...and ${groups.length - 12} more titles.`);
+  await sendMessage(chatId, lines.join("\n").slice(0, 3900));
+}
+
+async function showStats(chatId) {
+  const [library, list] = await Promise.all([readLibrary(), readMetadata()]);
+  const shows = Object.values(library.shows || {});
+  let episodes = 0;
+  let qualityFiles = 0;
+  let episodeBytes = 0;
+  for (const show of shows) {
+    for (const number of episodeNumbers(library, show)) {
+      const variants = library.episodes?.[show.slug]?.[String(number)] || {};
+      const qualities = Object.keys(variants);
+      episodes += 1;
+      qualityFiles += qualities.length;
+      for (const quality of qualities) episodeBytes += Number(variants[quality]?.fileSize || 0);
+    }
+  }
+  const groups = groupItems(list);
+  const downloadBytes = list.reduce((sum, item) => sum + Number(item.size || 0), 0);
+  const lines = [
+    `Library: ${shows.length} title${shows.length === 1 ? "" : "s"} / ${episodes} episode${episodes === 1 ? "" : "s"} / ${qualityFiles} quality file${qualityFiles === 1 ? "" : "s"}`,
+    `Downloads: ${groups.length} title${groups.length === 1 ? "" : "s"} / ${list.length} file${list.length === 1 ? "" : "s"} - ${formatBytes(downloadBytes)}`,
+    `Episode media: ${formatBytes(episodeBytes)}`,
+    `Mode: ${BOT_MODE} - uptime ${formatDuration(process.uptime())}`,
+  ];
+  await sendMessage(chatId, lines.join("\n"));
+}
+
+async function showTelegramIds(chatId, message) {
+  const userId = message?.from?.id ?? "-";
+  await sendMessage(chatId, `Chat ID: ${chatId}\nYour user ID: ${userId}\nOwner ID: ${OWNER_ID}`);
+}
+
 async function storeEpisode(chatId, message, episode) {
   const file = extractFile(message);
   if (!file || (!message.video && !message.document)) {
@@ -745,16 +923,40 @@ async function handleUpdate(update) {
     }
 
     const caption = captionOf(message);
-    if (/^\/(?:start|help)\b/i.test(caption)) {
+    if (/^\/(?:start|help)(?:@\w+)?\b/i.test(caption)) {
       await sendMessage(chatId, helpText());
       return;
     }
-    if (/^\/add\b/i.test(caption)) {
+    if (/^\/add_post(?:@\w+)?\b/i.test(caption)) {
+      await addLibraryShow(chatId, caption.replace(/^\/add_post(?:@\w+)?/i, "/add"));
+      return;
+    }
+    if (/^\/add(?:@\w+)?\b/i.test(caption)) {
       await addLibraryShow(chatId, caption);
       return;
     }
-    if (/^\/list\b/i.test(caption)) {
+    if (/^\/list(?:@\w+)?\b/i.test(caption)) {
       await listLibraryShows(chatId);
+      return;
+    }
+    if (/^\/episodes(?:@\w+)?\b/i.test(caption)) {
+      await listShowEpisodes(chatId, commandArg(caption, "episodes"));
+      return;
+    }
+    if (/^\/search(?:@\w+)?\b/i.test(caption)) {
+      await searchLibrary(chatId, commandArg(caption, "search"));
+      return;
+    }
+    if (/^\/downloads(?:@\w+)?\b/i.test(caption)) {
+      await listPublicDownloads(chatId);
+      return;
+    }
+    if (/^\/stats(?:@\w+)?\b/i.test(caption)) {
+      await showStats(chatId);
+      return;
+    }
+    if (/^\/id(?:@\w+)?\b/i.test(caption)) {
+      await showTelegramIds(chatId, message);
       return;
     }
     if (!isStoreCaption(caption)) {
@@ -1132,9 +1334,15 @@ server.on("upgrade", (req, socket) => {
 async function setupCommands() {
   const commands = [
     { command: "start", description: "Start the bot" },
-    { command: "help", description: "Show upload help" },
-    { command: "add", description: "Add a title (owner): /add Title | genres | year | synopsis" },
-    { command: "list", description: "List episode-library titles (owner)" },
+    { command: "help", description: "Show all commands and upload help" },
+    { command: "add", description: "Add a title: Title | genres | year | synopsis" },
+    { command: "add_post", description: "Add a title (alias of /add)" },
+    { command: "list", description: "List episode-library titles" },
+    { command: "episodes", description: "List episodes and watch links for a title" },
+    { command: "search", description: "Search the library and public downloads" },
+    { command: "downloads", description: "Show latest public downloads" },
+    { command: "stats", description: "Show library and download counts" },
+    { command: "id", description: "Show your Telegram chat and user ID" },
   ];
 
   // Show the menu only in the owner's private chat when possible. If Telegram
