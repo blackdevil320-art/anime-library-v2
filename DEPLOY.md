@@ -143,7 +143,10 @@ What `render.yaml` does:
 Skip Render while testing. The bot runs in **polling** mode and a Cloudflare quick tunnel gives it a temporary HTTPS URL:
 
 1. `@BotFather` → `/revoke` → choose the bot → copy the new token.
-2. Open `telegram-anime-bot/.env` and paste it after `TELEGRAM_BOT_TOKEN=`. Keep `BOT_MODE=polling`.
+2. The token goes in the **admin dashboard**, not in the website or chat:
+   - Start the launcher (step 4), open the printed **Admin** URL, and sign in with the key from the console or `telegram-anime-bot/data/admin-key.txt`.
+   - Paste the bot token and owner ID and click **Save settings**. The bot restarts automatically on the same tunnel URL.
+   - To use `.env` instead, paste it after `TELEGRAM_BOT_TOKEN=` and keep `BOT_MODE=polling`. A dashboard value wins over `.env`.
 3. Download cloudflared once (already downloaded if `.tools/cloudflared.exe` exists):
 
    ```powershell
@@ -160,6 +163,8 @@ Skip Render while testing. The bot runs in **polling** mode and a Cloudflare qui
 
 5. Open the printed **Live feed** link once. The page saves the bot URL in `localStorage`.
 6. Keep the window open. `Ctrl+C` stops both processes.
+
+If no token is configured yet, the bot serves a setup page at `/` and waits for `/admin`. Saving settings restarts the bot without restarting the tunnel.
 
 > The quick-tunnel URL changes every restart. The PC must stay on and awake. Downloads and `library.json` live in `telegram-anime-bot/data/` (gitignored). Polling clears any leftover webhook automatically, so switching from Render does not cause `409 Conflict`.
 
@@ -286,7 +291,7 @@ Heroku notes:
 | Feed shows `Couldn't load feed` | Bot URL is wrong, bot is asleep, or CORS blocks the origin. Open `/data.json` and `/library.json` directly first. |
 | Episode won't play | Telegram `getFile` failed, the file is over `MAX_FILE_BYTES`, or the upload predates the library entry. Check Render logs, then re-upload. |
 | `/add` says title exists | Send episodes with `Title \| episode \| quality`; `/list` shows existing titles. |
-| Token leaked | `@BotFather` → `/revoke`; update `TELEGRAM_BOT_TOKEN` on Render; never commit it |
+| Token leaked | `@BotFather` → `/revoke`; update the token in `/admin` or `TELEGRAM_BOT_TOKEN`; never commit it |
 
 ---
 

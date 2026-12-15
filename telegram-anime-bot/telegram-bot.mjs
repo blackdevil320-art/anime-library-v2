@@ -1,7 +1,7 @@
 import http from "node:http";
 import { readFile, writeFile, mkdir, stat, rename, rm } from "node:fs/promises";
-import { createReadStream, readFileSync } from "node:fs";
-import { randomUUID, createHash } from "node:crypto";
+import { createReadStream, readFileSync, mkdirSync, writeFileSync } from "node:fs";
+import { randomUUID, createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import path from "node:path";
@@ -40,9 +40,28 @@ try {
   /* no .env file: use the real environment */
 }
 
-/* ---------------- Config (secrets only from environment) ---------------- */
-const TOKEN = process.env.TELEGRAM_BOT_TOKEN || "";
-const OWNER_ID = String(process.env.TELEGRAM_OWNER_ID || "");
+/* ---------------- Config (settings file + environment) ---------------- */
+const DATA_DIR = path.join(__dirname, "data");
+const SETTINGS_PATH = path.resolve(process.env.SETTINGS_PATH || path.join(DATA_DIR, "settings.json"));
+const ADMIN_KEY_PATH = path.join(path.dirname(SETTINGS_PATH), "admin-key.txt");
+
+function loadSettings() {
+  try {
+    const parsed = JSON.parse(readFileSync(SETTINGS_PATH, "utf8"));
+    return parsed && typeof parsed === "object" ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+const SETTINGS = loadSettings();
+
+// A saved admin setting wins over .env; environment-only values (public URL,
+// webhook secret, storage paths) still come from the environment.
+const TOKEN = String(SETTINGS.telegramBotToken || process.env.TELEGRAM_BOT_TOKEN || "").trim();
+const OWNER_ID = String(SETTINGS.telegramOwnerId || process.env.TELEGRAM_OWNER_ID || "").trim();
+const API_ID = String(SETTINGS.telegramApiId || process.env.TELEGRAM_API_ID || "").trim();
+const API_HASH = String(SETTINGS.telegramApiHash || process.env.TELEGRAM_API_HASH || "").trim();
 const WEBHOOK_SECRET = process.env.TELEGRAM_WEBHOOK_SECRET || "";
 const BOT_MODE = (process.env.BOT_MODE || "webhook").toLowerCase();
 const PORT = Number(process.env.PORT || 10000);
@@ -65,7 +84,7 @@ const PUBLIC_BASE_URL = stripTrailingSlash(
 );
 const WEBHOOK_URL = stripTrailingSlash(process.env.WEBHOOK_URL || `${PUBLIC_BASE_URL}${WEBHOOK_PATH}`);
 
-const CORS_ORIGIN = process.env.CORS_ORIGIN || "*";
+const CORS_ORIGIN = SETTINGS.corsOrigin || process.env.CORS_ORIGIN || "*";
 let BOT_USERNAME = String(process.env.BOT_USERNAME || "").replace(/^@/, "").trim();
 
 const TELEGRAM_API_ROOT = stripTrailingSlash(
@@ -74,14 +93,309 @@ const TELEGRAM_API_ROOT = stripTrailingSlash(
 const TG_API = `${TELEGRAM_API_ROOT}/bot${TOKEN}`;
 const TG_FILE_API = `${TELEGRAM_API_ROOT}/file/bot${TOKEN}`;
 
-if (!TOKEN) {
-  console.error("Missing TELEGRAM_BOT_TOKEN. Set it in the environment. Do not commit it.");
-  process.exit(1);
+const SETUP_MODE = !TOKEN || !OWNER_ID;
+const SETUP_MESSAGE = "Telegram is not configured yet. Open /admin in the browser and add the bot token and owner ID.";
+if (SETUP_MODE) {
+  console.log(SETUP_MESSAGE);
 }
-if (!OWNER_ID) {
-  console.error("Missing TELEGRAM_OWNER_ID. Set it in the environment. Do not commit it.");
-  process.exit(1);
+
+/* ---------------- Admin dashboard ---------------- */
+const ADMIN_SESSION_MS = 30 * 60 * 1000;
+const adminSessions = new Map();
+const loginFailures = new Map();
+
+function loadOrCreateAdminKey() {
+  const fromEnv = String(process.env.ADMIN_KEY || "").trim();
+  if (fromEnv) return fromEnv;
+  try {
+    const existing = readFileSync(ADMIN_KEY_PATH, "utf8").trim();
+    if (existing) return existing;
+  } catch {
+    /* first run */
+  }
+  const key = randomBytes(18).toString("base64url");
+  mkdirSync(path.dirname(ADMIN_KEY_PATH), { recursive: true });
+  writeFileSync(ADMIN_KEY_PATH, key, { mode: 0o600 });
+  return key;
 }
+
+const ADMIN_KEY = loadOrCreateAdminKey();
+
+function digestText(value) {
+  return createHash("sha256").update(String(value || "")).digest();
+}
+
+function safeEqual(a, b) {
+  return timingSafeEqual(digestText(a), digestText(b));
+}
+
+function bearerToken(req) {
+  const value = String(req.headers.authorization || "");
+  return value.startsWith("Bearer ") ? value.slice(7).trim() : "";
+}
+
+function createAdminSession() {
+  const now = Date.now();
+  for (const [token, expiresAt] of adminSessions) {
+    if (expiresAt <= now) adminSessions.delete(token);
+  }
+  const token = randomBytes(24).toString("base64url");
+  adminSessions.set(token, now + ADMIN_SESSION_MS);
+  return token;
+}
+
+function hasAdminSession(req) {
+  const token = bearerToken(req);
+  if (!token) return false;
+  const expiresAt = adminSessions.get(token);
+  if (!expiresAt) return false;
+  if (expiresAt <= Date.now()) {
+    adminSessions.delete(token);
+    return false;
+  }
+  return true;
+}
+
+function maskSecret(value) {
+  const text = String(value || "");
+  if (!text) return "";
+  return text.length <= 8 ? "••••" : `••••${text.slice(-4)}`;
+}
+
+function clientAddress(req) {
+  const forwarded = String(req.headers["cf-connecting-ip"] || req.headers["x-forwarded-for"] || "")
+    .split(",")[0]
+    .trim();
+  return (forwarded || String(req.socket.remoteAddress || "")).replace(/^::ffff:/, "");
+}
+
+function canAttemptLogin(ip) {
+  const entry = loginFailures.get(ip);
+  if (!entry) return true;
+  if (entry.resetAt <= Date.now()) {
+    loginFailures.delete(ip);
+    return true;
+  }
+  return entry.count < 8;
+}
+
+function recordLoginFailure(ip) {
+  const entry = loginFailures.get(ip);
+  if (!entry || entry.resetAt <= Date.now()) {
+    loginFailures.set(ip, { count: 1, resetAt: Date.now() + 10 * 60 * 1000 });
+    return;
+  }
+  entry.count += 1;
+}
+
+function sendJson(res, status, payload) {
+  res.writeHead(status, {
+    "Content-Type": "application/json; charset=utf-8",
+    "Cache-Control": "no-store",
+    "X-Content-Type-Options": "nosniff",
+    "X-Frame-Options": "DENY",
+    "Referrer-Policy": "no-referrer",
+  });
+  res.end(JSON.stringify(payload));
+}
+
+function sendHtml(res, status, html) {
+  res.writeHead(status, {
+    "Content-Type": "text/html; charset=utf-8",
+    "Cache-Control": "no-store",
+    "X-Content-Type-Options": "nosniff",
+    "X-Frame-Options": "DENY",
+    "Referrer-Policy": "no-referrer",
+    "Content-Security-Policy": "default-src 'self'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src 'self' data:; connect-src 'self'",
+  });
+  res.end(html);
+}
+
+function readJsonBody(req, limit = 64 * 1024) {
+  return new Promise((resolve, reject) => {
+    let size = 0;
+    const chunks = [];
+    req.on("data", (chunk) => {
+      size += chunk.length;
+      if (size > limit) {
+        reject(new Error("Request body is too large."));
+        req.destroy();
+        return;
+      }
+      chunks.push(chunk);
+    });
+    req.on("end", () => {
+      try {
+        const text = Buffer.concat(chunks).toString("utf8");
+        resolve(text ? JSON.parse(text) : {});
+      } catch {
+        reject(new Error("Invalid JSON body."));
+      }
+    });
+    req.on("error", reject);
+  });
+}
+
+async function testTelegramToken(rawToken) {
+  const token = String(rawToken || TOKEN || "").trim();
+  if (!token) throw new Error("No bot token saved yet.");
+  const response = await fetch(`${TELEGRAM_API_ROOT}/bot${token}/getMe`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: "{}",
+  });
+  const data = await response.json().catch(() => null);
+  if (!response.ok || !data?.ok) {
+    throw new Error(data?.description || `Telegram getMe failed (${response.status})`);
+  }
+  return data.result;
+}
+
+function adminSettingsView() {
+  return {
+    configured: !SETUP_MODE,
+    token: { set: Boolean(TOKEN), preview: maskSecret(TOKEN) },
+    ownerId: OWNER_ID,
+    apiId: API_ID,
+    apiHash: { set: Boolean(API_HASH), preview: maskSecret(API_HASH) },
+    corsOrigin: CORS_ORIGIN,
+    botUsername: BOT_USERNAME,
+    mode: BOT_MODE,
+    publicBaseUrl: PUBLIC_BASE_URL,
+  };
+}
+
+async function saveAdminSettings(input) {
+  const body = input && typeof input === "object" ? input : {};
+  const current = loadSettings();
+
+  const tokenInput = String(body.botToken || "").trim();
+  if (tokenInput && !/^\d{5,15}:[A-Za-z0-9_-]{20,}$/.test(tokenInput)) {
+    throw new Error("Bot token format looks wrong. Copy the full token from BotFather.");
+  }
+  const nextToken = tokenInput || String(current.telegramBotToken || TOKEN || "").trim();
+  if (!nextToken) throw new Error("Bot token is required for the first setup.");
+
+  const ownerId = String(body.ownerId || "").trim();
+  if (!/^\d{5,20}$/.test(ownerId)) {
+    throw new Error("Owner ID must be a numeric Telegram user ID.");
+  }
+
+  const apiId = String(body.apiId || "").trim();
+  if (apiId && !/^\d{1,12}$/.test(apiId)) throw new Error("API ID must be numeric.");
+
+  const apiHashInput = String(body.apiHash || "").trim();
+  if (apiHashInput && !/^[a-fA-F0-9]{32}$/.test(apiHashInput)) {
+    throw new Error("API hash must be 32 hex characters.");
+  }
+  const nextApiHash = apiHashInput || String(current.telegramApiHash || API_HASH || "").trim();
+
+  const corsOrigin = String(body.corsOrigin || "*").trim();
+  if (corsOrigin !== "*" && !/^https?:\/\/[^\s]+$/i.test(corsOrigin)) {
+    throw new Error("CORS origin must be * or an http(s) URL.");
+  }
+
+  const next = {
+    ...current,
+    telegramBotToken: nextToken,
+    telegramOwnerId: ownerId,
+    telegramApiId: apiId,
+    telegramApiHash: nextApiHash,
+    corsOrigin,
+    updatedAt: new Date().toISOString(),
+  };
+  await mkdir(path.dirname(SETTINGS_PATH), { recursive: true });
+  await writeFileAtomic(SETTINGS_PATH, JSON.stringify(next, null, 2));
+  return next;
+}
+
+async function adminStatus() {
+  const [library, list] = await Promise.all([readLibrary(), readMetadata()]);
+  const shows = Object.keys(library.shows || {});
+  let episodes = 0;
+  for (const slug of Object.keys(library.episodes || {})) {
+    episodes += Object.keys(library.episodes[slug] || {}).length;
+  }
+  return {
+    configured: !SETUP_MODE,
+    mode: BOT_MODE,
+    uptime: Math.floor(process.uptime()),
+    titles: shows.length,
+    episodes,
+    downloads: list.length,
+    botUsername: BOT_USERNAME,
+    publicBaseUrl: PUBLIC_BASE_URL,
+  };
+}
+
+async function handleAdmin(req, res, pathname) {
+  try {
+    if (req.method === "GET" && (pathname === "/admin" || pathname === "/admin/")) {
+      const html = await readFile(path.join(__dirname, "admin.html"), "utf8");
+      return sendHtml(res, 200, html);
+    }
+
+    if (req.method === "POST" && pathname === "/admin/api/login") {
+      const ip = clientAddress(req);
+      if (!canAttemptLogin(ip)) {
+        return sendJson(res, 429, { error: "Too many attempts. Try again in a few minutes." });
+      }
+      const body = await readJsonBody(req);
+      if (!safeEqual(body.key, ADMIN_KEY)) {
+        recordLoginFailure(ip);
+        return sendJson(res, 401, { error: "Invalid admin key." });
+      }
+      loginFailures.delete(ip);
+      return sendJson(res, 200, {
+        token: createAdminSession(),
+        expiresIn: Math.floor(ADMIN_SESSION_MS / 1000),
+      });
+    }
+
+    if (!pathname.startsWith("/admin/api/")) {
+      return sendJson(res, 404, { error: "Not found." });
+    }
+    if (!hasAdminSession(req)) {
+      return sendJson(res, 401, { error: "Sign in first." });
+    }
+
+    if (req.method === "POST" && pathname === "/admin/api/logout") {
+      adminSessions.delete(bearerToken(req));
+      return sendJson(res, 200, { ok: true });
+    }
+    if (req.method === "GET" && pathname === "/admin/api/settings") {
+      return sendJson(res, 200, adminSettingsView());
+    }
+    if (req.method === "GET" && pathname === "/admin/api/status") {
+      return sendJson(res, 200, await adminStatus());
+    }
+    if (req.method === "POST" && pathname === "/admin/api/test") {
+      const body = await readJsonBody(req);
+      const me = await testTelegramToken(body.botToken);
+      return sendJson(res, 200, {
+        ok: true,
+        username: String(me?.username || ""),
+        first_name: String(me?.first_name || ""),
+      });
+    }
+    if (req.method === "POST" && pathname === "/admin/api/settings") {
+      const body = await readJsonBody(req);
+      await saveAdminSettings(body);
+      sendJson(res, 200, { ok: true, restart: true });
+      // The launcher watches for this code and starts the bot again with the
+      // new settings. Running the bot manually? Restart it once.
+      setTimeout(() => process.exit(42), 500);
+      return;
+    }
+
+    return sendJson(res, 404, { error: "Unknown admin endpoint." });
+  } catch (error) {
+    return sendJson(res, 400, { error: error.message });
+  }
+}
+
+console.log(`Admin panel: ${PUBLIC_BASE_URL}/admin`);
+if (!process.env.ADMIN_KEY) console.log(`Admin key: ${ADMIN_KEY}`);
 
 /* ---------------- Small helpers ---------------- */
 function stripTrailingSlash(value) {
@@ -1126,6 +1440,29 @@ async function proxyTelegramMedia(req, res, { fileId, mime, downloadName, downlo
   }
 }
 
+function renderSetupPage() {
+  return `<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Anime Library bot setup</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;display:grid;place-items:center;padding:24px;font-family:"Segoe UI",system-ui,sans-serif;color:#e8eefc;background:radial-gradient(800px 500px at 15% 0%,rgba(245,196,81,.16),transparent 60%),#050914}
+.card{width:min(520px,100%);padding:32px;border:1px solid rgba(255,255,255,.09);border-radius:22px;background:linear-gradient(180deg,#0e1730,#09101f);box-shadow:0 24px 60px rgba(0,0,0,.4)}
+.eyebrow{margin:0 0 8px;color:#f5c451;font-size:11px;font-weight:700;letter-spacing:.18em;text-transform:uppercase}
+h1{margin:0 0 10px;font-size:28px}
+p{color:#8fa0c0;line-height:1.6;font-size:14px}
+a{display:inline-flex;margin-top:14px;padding:12px 18px;border-radius:12px;background:linear-gradient(145deg,#ffdf8a,#f5c451);color:#171002;font-weight:800;text-decoration:none}
+code{color:#ffdf8a}
+</style></head><body>
+<div class="card">
+<p class="eyebrow">Anime Library</p>
+<h1>Bot setup needed</h1>
+<p>Open the admin dashboard and add your Telegram bot token and owner ID. The values are stored on this bot server, never in the static website.</p>
+<a href="/admin">Open admin dashboard</a>
+<p style="margin-top:18px;font-size:12px">The admin key is printed in the bot console and stored in <code>data/admin-key.txt</code>.</p>
+</div></body></html>`;
+}
+
 function renderWatchPage(show, episodeNumber, selectedQuality, variants) {
   const slug = encodeURIComponent(show.slug);
   const qualities = LIBRARY_QUALITIES.filter((quality) => variants[quality]);
@@ -1174,6 +1511,10 @@ const server = http.createServer(async (req, res) => {
   try {
     const url = new URL(req.url, PUBLIC_BASE_URL);
     const pathname = decodeURIComponent(url.pathname);
+
+    if (pathname === "/admin" || pathname.startsWith("/admin/")) {
+      return handleAdmin(req, res, pathname);
+    }
 
     if (req.method === "GET" && pathname === "/health") return send(res, 200, "ok");
 
@@ -1298,6 +1639,7 @@ const server = http.createServer(async (req, res) => {
 
     // Generated public website
     if (req.method === "GET" && (pathname === "/" || pathname === "/index.html")) {
+      if (SETUP_MODE) return sendHtml(res, 200, renderSetupPage());
       return serveFile(res, path.join(SITE_DIR, "index.html"), { contentType: "text/html; charset=utf-8" });
     }
     if (req.method === "GET" && pathname === "/data.json") {
@@ -1404,19 +1746,22 @@ async function polling() {
 
 async function start() {
   await ensureDirs();
-  if (BOT_MODE === "webhook" || BOT_MODE === "polling") {
-    await loadBotIdentity();
-    await setupCommands();
+  if (!SETUP_MODE) {
+    if (BOT_MODE === "webhook" || BOT_MODE === "polling") {
+      await loadBotIdentity();
+      await setupCommands();
+    }
   }
   await generateSite(await readMetadata(), await readLibrary());
 
-  if (BOT_MODE === "webhook") await setupWebhook();
+  if (!SETUP_MODE && BOT_MODE === "webhook") await setupWebhook();
 
   server.listen(PORT, () => {
     console.log(`Listening on :${PORT}; public base ${PUBLIC_BASE_URL}`);
+    if (SETUP_MODE) console.log(`Setup page: ${PUBLIC_BASE_URL}/admin`);
   });
 
-  if (BOT_MODE === "polling") await polling();
+  if (!SETUP_MODE && BOT_MODE === "polling") await polling();
 }
 
 start().catch((error) => {

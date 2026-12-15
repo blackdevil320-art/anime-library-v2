@@ -1,0 +1,560 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex,nofollow">
+  <title>Bot Admin - Anime Library</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #050914;
+      --panel: #0b1224;
+      --panel-2: #0e1730;
+      --line: rgba(255, 255, 255, 0.09);
+      --text: #e8eefc;
+      --muted: #8fa0c0;
+      --gold: #f5c451;
+      --gold-2: #ffdf8a;
+      --ok: #59d49a;
+      --warn: #ffb86b;
+      --danger: #ff7b8a;
+      --radius: 20px;
+    }
+
+    * { box-sizing: border-box; }
+
+    html, body { min-height: 100%; }
+
+    body {
+      margin: 0;
+      font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+      color: var(--text);
+      background:
+        radial-gradient(900px 520px at 12% -10%, rgba(245, 196, 81, 0.14), transparent 60%),
+        radial-gradient(800px 500px at 95% 0%, rgba(72, 118, 255, 0.16), transparent 55%),
+        var(--bg);
+    }
+
+    a { color: var(--gold-2); }
+
+    .shell {
+      width: min(1060px, calc(100% - 32px));
+      margin: 0 auto;
+      padding: 28px 0 48px;
+    }
+
+    .topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      margin-bottom: 26px;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .mark {
+      display: grid;
+      place-items: center;
+      width: 44px;
+      height: 44px;
+      border-radius: 14px;
+      font-weight: 800;
+      letter-spacing: 0.04em;
+      color: #161002;
+      background: linear-gradient(145deg, var(--gold-2), var(--gold));
+      box-shadow: 0 10px 30px rgba(245, 196, 81, 0.22);
+    }
+
+    .brand strong { display: block; font-size: 15px; letter-spacing: 0.02em; }
+
+    .brand span { display: block; color: var(--muted); font-size: 12px; margin-top: 2px; }
+
+    .card {
+      border: 1px solid var(--line);
+      border-radius: var(--radius);
+      background: linear-gradient(180deg, rgba(14, 23, 48, 0.94), rgba(9, 15, 31, 0.96));
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.32);
+      padding: 26px;
+    }
+
+    .login { max-width: 520px; margin: 8vh auto 0; }
+
+    .eyebrow {
+      margin: 0 0 8px;
+      color: var(--gold);
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.18em;
+      text-transform: uppercase;
+    }
+
+    h1 { margin: 0; font-size: clamp(24px, 4vw, 34px); letter-spacing: -0.02em; }
+
+    h2 { margin: 0 0 8px; font-size: 20px; letter-spacing: -0.01em; }
+
+    .muted { color: var(--muted); line-height: 1.6; font-size: 14px; }
+
+    code {
+      color: var(--gold-2);
+      background: rgba(245, 196, 81, 0.08);
+      border: 1px solid rgba(245, 196, 81, 0.16);
+      border-radius: 6px;
+      padding: 1px 5px;
+      font-size: 12px;
+    }
+
+    label { display: block; margin-top: 18px; font-size: 13px; font-weight: 600; color: #cfd9ee; }
+
+    input {
+      width: 100%;
+      margin-top: 8px;
+      padding: 12px 14px;
+      border-radius: 12px;
+      border: 1px solid var(--line);
+      background: rgba(4, 8, 18, 0.8);
+      color: var(--text);
+      font: inherit;
+      outline: none;
+      transition: border-color 0.2s, box-shadow 0.2s;
+    }
+
+    input:focus {
+      border-color: rgba(245, 196, 81, 0.65);
+      box-shadow: 0 0 0 3px rgba(245, 196, 81, 0.12);
+    }
+
+    input::placeholder { color: #66789a; }
+
+    .hint { display: block; margin-top: 7px; color: var(--muted); font-size: 12px; line-height: 1.5; }
+
+    .actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 22px; }
+
+    button, .link {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      border: 1px solid transparent;
+      border-radius: 12px;
+      padding: 11px 16px;
+      font: inherit;
+      font-weight: 700;
+      font-size: 13px;
+      text-decoration: none;
+      cursor: pointer;
+      transition: transform 0.15s, filter 0.2s, background 0.2s;
+    }
+
+    button:active, .link:active { transform: translateY(1px) scale(0.99); }
+
+    button:disabled { opacity: 0.55; cursor: wait; }
+
+    .primary {
+      color: #171002;
+      background: linear-gradient(145deg, var(--gold-2), var(--gold));
+      box-shadow: 0 10px 24px rgba(245, 196, 81, 0.18);
+    }
+
+    .primary:hover { filter: brightness(1.05); }
+
+    .ghost {
+      color: var(--text);
+      background: rgba(255, 255, 255, 0.04);
+      border-color: var(--line);
+    }
+
+    .ghost:hover { background: rgba(255, 255, 255, 0.08); }
+
+    .link { width: 100%; margin-top: 10px; }
+
+    .msg { min-height: 20px; margin: 14px 0 0; font-size: 13px; line-height: 1.5; color: var(--muted); }
+
+    .msg.error { color: var(--danger); }
+    .msg.success { color: var(--ok); }
+
+    .hidden { display: none !important; }
+
+    .grid {
+      display: grid;
+      grid-template-columns: minmax(0, 1.6fr) minmax(260px, 0.9fr);
+      gap: 18px;
+      margin-top: 18px;
+      align-items: start;
+    }
+
+    .status {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 18px;
+    }
+
+    .status h1 { font-size: clamp(20px, 3vw, 28px); }
+
+    .pill {
+      flex: none;
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      border-radius: 999px;
+      padding: 7px 12px;
+      font-size: 12px;
+      font-weight: 800;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      border: 1px solid var(--line);
+      color: var(--muted);
+      background: rgba(255, 255, 255, 0.03);
+    }
+
+    .pill::before {
+      content: "";
+      width: 7px;
+      height: 7px;
+      border-radius: 999px;
+      background: currentColor;
+      box-shadow: 0 0 12px currentColor;
+    }
+
+    .pill.ok { color: var(--ok); border-color: rgba(89, 212, 154, 0.28); background: rgba(89, 212, 154, 0.08); }
+    .pill.warn { color: var(--warn); border-color: rgba(255, 184, 107, 0.28); background: rgba(255, 184, 107, 0.08); }
+
+    .row { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+
+    .stats { display: grid; gap: 10px; margin: 16px 0; }
+
+    .stats div {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 10px 12px;
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      background: rgba(255, 255, 255, 0.02);
+    }
+
+    .stats dt { color: var(--muted); font-size: 12px; }
+    .stats dd { margin: 0; font-weight: 800; font-size: 13px; }
+
+    footer {
+      margin-top: 22px;
+      color: #6b7c9d;
+      font-size: 12px;
+      text-align: center;
+    }
+
+    @media (max-width: 760px) {
+      .grid { grid-template-columns: 1fr; }
+      .status { align-items: flex-start; flex-direction: column; }
+      .row { grid-template-columns: 1fr; }
+      .topbar { align-items: flex-start; flex-direction: column; }
+      .card { padding: 20px; }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      * { transition: none !important; }
+    }
+  </style>
+</head>
+<body>
+  <main class="shell">
+    <header class="topbar">
+      <div class="brand">
+        <span class="mark">AL</span>
+        <div>
+          <strong>Anime Library</strong>
+          <span>Telegram bot admin</span>
+        </div>
+      </div>
+      <a class="ghost link" style="width:auto;margin:0" href="https://blackdevil320-art.github.io/anime-library-v2/telegram-feed.html" target="_blank" rel="noopener">Public feed</a>
+    </header>
+
+    <section id="login-view" class="card login">
+      <p class="eyebrow">Secure setup</p>
+      <h1>Connect your Telegram bot</h1>
+      <p class="muted">
+        Enter the admin key printed in the bot console, or read it from
+        <code>data/admin-key.txt</code>. This key is separate from the bot token.
+      </p>
+      <label for="admin-key">Admin key</label>
+      <input id="admin-key" type="password" autocomplete="current-password" placeholder="Paste the admin key" autofocus>
+      <div class="actions">
+        <button id="login-btn" class="primary" type="button">Open dashboard</button>
+      </div>
+      <p id="login-msg" class="msg" role="status"></p>
+    </section>
+
+    <section id="dashboard-view" class="hidden">
+      <div class="card status">
+        <div>
+          <p class="eyebrow">Bot status</p>
+          <h1 id="status-title">Checking...</h1>
+          <p id="status-sub" class="muted"></p>
+        </div>
+        <span id="status-pill" class="pill">...</span>
+      </div>
+
+      <div class="grid">
+        <section class="card">
+          <p class="eyebrow">Telegram upload settings</p>
+          <h2>Credentials</h2>
+          <p class="muted">
+            Saved on the bot server in <code>data/settings.json</code>. The token is never sent back to this page.
+          </p>
+
+          <form id="settings-form" autocomplete="off">
+            <label for="bot-token">Bot token</label>
+            <input id="bot-token" type="password" autocomplete="new-password" placeholder="Leave blank to keep the saved token">
+            <span id="token-hint" class="hint"></span>
+
+            <label for="owner-id">Owner Telegram ID</label>
+            <input id="owner-id" type="text" inputmode="numeric" placeholder="e.g. 7052452966" required>
+
+            <div class="row">
+              <div>
+                <label for="api-id">API ID</label>
+                <input id="api-id" type="text" inputmode="numeric" placeholder="Optional">
+              </div>
+              <div>
+                <label for="api-hash">API hash</label>
+                <input id="api-hash" type="password" autocomplete="new-password" placeholder="Leave blank to keep saved">
+              </div>
+            </div>
+            <span id="api-hint" class="hint"></span>
+
+            <label for="cors-origin">CORS origin</label>
+            <input id="cors-origin" type="text" placeholder="*">
+            <span class="hint">Use <code>*</code> for the public feed, or your Pages origin to restrict access.</span>
+
+            <div class="actions">
+              <button class="primary" type="submit" id="save-btn">Save settings</button>
+              <button class="ghost" type="button" id="test-btn">Test connection</button>
+              <button class="ghost" type="button" id="logout-btn">Sign out</button>
+            </div>
+            <p id="save-msg" class="msg" role="status"></p>
+          </form>
+        </section>
+
+        <aside class="card">
+          <p class="eyebrow">Library</p>
+          <h2>Overview</h2>
+          <dl class="stats">
+            <div><dt>Titles</dt><dd id="stat-titles">-</dd></div>
+            <div><dt>Episodes</dt><dd id="stat-episodes">-</dd></div>
+            <div><dt>Downloads</dt><dd id="stat-downloads">-</dd></div>
+            <div><dt>Mode</dt><dd id="stat-mode">-</dd></div>
+          </dl>
+          <p class="hint">Upload files in Telegram. This page only configures the bot.</p>
+          <a class="primary link" id="feed-link" href="/" target="_blank" rel="noopener">Open the bot feed</a>
+          <a class="ghost link" href="https://blackdevil320-art.github.io/anime-library-v2/telegram-feed.html" target="_blank" rel="noopener">Open site feed</a>
+        </aside>
+      </div>
+    </section>
+
+    <footer>Keep this admin URL and key private. <span id="origin-label"></span></footer>
+  </main>
+
+  <script>
+    (() => {
+      const $ = (id) => document.getElementById(id);
+      const sessionKey = "animeLibraryAdminSession";
+      let session = sessionStorage.getItem(sessionKey) || "";
+
+      function message(element, text, kind) {
+        element.textContent = text || "";
+        element.className = "msg" + (kind ? ` ${kind}` : "");
+      }
+
+      async function api(path, options = {}) {
+        const headers = { ...(options.headers || {}) };
+        if (session) headers.Authorization = `Bearer ${session}`;
+        if (options.body) headers["Content-Type"] = "application/json";
+        const response = await fetch(path, { ...options, headers, cache: "no-store" });
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok) {
+          const error = new Error(data.error || `Request failed (${response.status})`);
+          error.status = response.status;
+          throw error;
+        }
+        return data;
+      }
+
+      function showLogin() {
+        $("dashboard-view").classList.add("hidden");
+        $("login-view").classList.remove("hidden");
+        $("admin-key").focus();
+      }
+
+      function showDashboard() {
+        $("login-view").classList.add("hidden");
+        $("dashboard-view").classList.remove("hidden");
+      }
+
+      async function login() {
+        const key = $("admin-key").value.trim();
+        if (!key) {
+          message($("login-msg"), "Enter the admin key.", "error");
+          return;
+        }
+        const button = $("login-btn");
+        button.disabled = true;
+        message($("login-msg"), "Checking...");
+        try {
+          const data = await api("/admin/api/login", {
+            method: "POST",
+            body: JSON.stringify({ key }),
+          });
+          session = data.token;
+          sessionStorage.setItem(sessionKey, session);
+          $("admin-key").value = "";
+          message($("login-msg"), "");
+          showDashboard();
+          await loadSettings();
+        } catch (error) {
+          message($("login-msg"), error.message, "error");
+        } finally {
+          button.disabled = false;
+        }
+      }
+
+      async function loadSettings() {
+        const data = await api("/admin/api/settings");
+        $("owner-id").value = data.ownerId || "";
+        $("api-id").value = data.apiId || "";
+        $("cors-origin").value = data.corsOrigin || "*";
+        $("token-hint").textContent = data.token && data.token.set
+          ? `Saved token: ${data.token.preview}`
+          : "No token saved yet. Paste the BotFather token above.";
+        $("api-hint").textContent = data.apiHash && data.apiHash.set
+          ? `Saved API hash: ${data.apiHash.preview}. API ID/hash are reserved for MTProto/userbot uploads; the current bot uses the Bot API.`
+          : "API ID/hash are optional and reserved for MTProto/userbot uploads. The current bot uses the Bot API.";
+        $("status-title").textContent = data.configured
+          ? `Connected${data.botUsername ? ` as @${data.botUsername}` : ""}`
+          : "Setup needed";
+        $("status-sub").textContent = data.configured
+          ? "Polling Telegram and serving the public feed."
+          : "Add the bot token and owner ID below to start the bot.";
+        await loadStatus();
+      }
+
+      async function loadStatus() {
+        const status = await api("/admin/api/status");
+        $("stat-titles").textContent = status.titles;
+        $("stat-episodes").textContent = status.episodes;
+        $("stat-downloads").textContent = status.downloads;
+        $("stat-mode").textContent = status.mode;
+        const pill = $("status-pill");
+        pill.textContent = status.configured ? "Live" : "Setup";
+        pill.className = "pill " + (status.configured ? "ok" : "warn");
+        $("feed-link").href = `${location.origin}/`;
+        $("origin-label").textContent = location.host;
+      }
+
+      async function saveSettings(event) {
+        event.preventDefault();
+        const button = $("save-btn");
+        button.disabled = true;
+        message($("save-msg"), "Saving...");
+        try {
+          await api("/admin/api/settings", {
+            method: "POST",
+            body: JSON.stringify({
+              botToken: $("bot-token").value.trim(),
+              ownerId: $("owner-id").value.trim(),
+              apiId: $("api-id").value.trim(),
+              apiHash: $("api-hash").value.trim(),
+              corsOrigin: $("cors-origin").value.trim(),
+            }),
+          });
+          $("bot-token").value = "";
+          $("api-hash").value = "";
+          message($("save-msg"), "Saved. The bot is restarting...", "success");
+          await waitForRestart();
+        } catch (error) {
+          message($("save-msg"), error.message, "error");
+          button.disabled = false;
+        }
+      }
+
+      async function waitForRestart() {
+        // The bot exits ~0.5s after saving; the launcher needs a moment to
+        // start it again. Wait past the old process before probing /health.
+        await new Promise((resolve) => setTimeout(resolve, 2500));
+        for (let attempt = 0; attempt < 30; attempt += 1) {
+          await new Promise((resolve) => setTimeout(resolve, 1500));
+          try {
+            const response = await fetch("/health", { cache: "no-store" });
+            if (response.ok) {
+              message($("save-msg"), "Bot is back online. Sign in again with the admin key.", "success");
+              sessionStorage.removeItem(sessionKey);
+              session = "";
+              setTimeout(() => location.reload(), 1600);
+              return;
+            }
+          } catch {
+            /* still restarting */
+          }
+        }
+        message($("save-msg"), "Saved. Restart the bot manually if it does not come back.", "error");
+        $("save-btn").disabled = false;
+      }
+
+      async function testConnection() {
+        const button = $("test-btn");
+        button.disabled = true;
+        message($("save-msg"), "Testing Telegram...");
+        try {
+          const result = await api("/admin/api/test", {
+            method: "POST",
+            body: JSON.stringify({ botToken: $("bot-token").value.trim() }),
+          });
+          message($("save-msg"), `Connected as @${result.username || result.first_name || "bot"}.`, "success");
+        } catch (error) {
+          message($("save-msg"), error.message, "error");
+        } finally {
+          button.disabled = false;
+        }
+      }
+
+      async function logout() {
+        try { await api("/admin/api/logout", { method: "POST", body: "{}" }); } catch { /* ignore */ }
+        sessionStorage.removeItem(sessionKey);
+        session = "";
+        showLogin();
+      }
+
+      $("login-btn").addEventListener("click", login);
+      $("admin-key").addEventListener("keydown", (event) => {
+        if (event.key === "Enter") { event.preventDefault(); login(); }
+      });
+      $("settings-form").addEventListener("submit", saveSettings);
+      $("test-btn").addEventListener("click", testConnection);
+      $("logout-btn").addEventListener("click", logout);
+      $("origin-label").textContent = location.host;
+      $("feed-link").href = `${location.origin}/`;
+
+      if (session) {
+        showDashboard();
+        loadSettings().catch((error) => {
+          if (error.status === 401) {
+            sessionStorage.removeItem(sessionKey);
+            session = "";
+            showLogin();
+          } else {
+            message($("save-msg"), error.message, "error");
+          }
+        });
+      } else {
+        showLogin();
+      }
+    })();
+  </script>
+</body>
+</html>

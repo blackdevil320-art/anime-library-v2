@@ -6,7 +6,8 @@ Separate backend bot (not part of the static Anime Library site). See [`../DEPLO
 - **Public download**: generated `site/index.html` + `/download/<id>` links are publicly downloadable.
 - **Episode library**: owner-created titles (`/add`) with Telegram-hosted episode videos; the bot streams them through `/stream/...` using Telegram file IDs. Only file IDs and metadata are stored locally.
 - **Owned/permitted files only**: you must only upload files you own or have permission to distribute. **Do not upload copyrighted anime episodes or anything else you can't publicly share.**
-- **No token leakage**: `TELEGRAM_BOT_TOKEN` is read from env, used only server-side, never sent to clients, never logged, never put in frontend code.
+- **No token leakage**: `TELEGRAM_BOT_TOKEN` is read from env or `data/settings.json`, used only server-side, never sent back to the browser, never logged, never put in frontend code. The local **`/admin` dashboard** saves it on the bot server.
+- **Admin dashboard**: open `/admin`, sign in with the key from the console or `data/admin-key.txt`, and save the bot token, owner ID, API ID/hash, and CORS origin. Saving restarts the bot with a new `settings.json`; the public URL stays the same while the tunnel runs.
 - **No Anime Library changes**: keep the static site separate; this bot does not scrape/host episodes.
 
 ## 1. Create your Telegram bot
@@ -59,7 +60,11 @@ You do not need a paid host to try the full site. The bot can run here and a
 Cloudflare quick tunnel gives it a temporary HTTPS URL:
 
 1. In Telegram, open `@BotFather` → `/revoke` → choose the bot → copy the **new** token. (Do this if a token was ever pasted into a chat.)
-2. Open `telegram-anime-bot/.env` and paste the token after `TELEGRAM_BOT_TOKEN=`. Keep `BOT_MODE=polling`.
+2. Add the token in the **admin dashboard** (recommended), not in code:
+   - Start the launcher (step 4), open the printed **Admin** URL (`/admin`), and sign in with the key printed in the console or stored in `data/admin-key.txt`.
+   - Paste the bot token and owner ID, then **Save settings**. The bot restarts automatically on the same tunnel URL.
+   - API ID/hash are optional and reserved for future MTProto/userbot uploads; the current bot uses the Bot API.
+   - Prefer `.env` instead? Paste the token after `TELEGRAM_BOT_TOKEN=` and keep `BOT_MODE=polling`. A value saved in the dashboard wins over `.env`.
 3. Download cloudflared once:
 
    ```powershell
@@ -73,14 +78,16 @@ Cloudflare quick tunnel gives it a temporary HTTPS URL:
    powershell -ExecutionPolicy Bypass -File .\start-local.ps1
    ```
 
-5. The script prints a **Bot URL** and a **Live feed** link. Open the feed link once; the page saves the bot URL in `localStorage`.
+5. The script prints a **Bot URL**, **(Admin)** URL, and a **Live feed** link. Open the feed link once; the page saves the bot URL in `localStorage`.
 6. Keep the window open. `Ctrl+C` stops the bot and the tunnel.
+
+First run without a token: the bot starts in **setup mode**, serves the setup page at `/`, and waits for `/admin`. After you save the settings, the launcher restarts the bot automatically without changing the tunnel URL.
 
 Notes:
 
 - The quick-tunnel URL changes every restart. Rerun the script and open the new feed link.
 - Polling clears any leftover Telegram webhook automatically, so switching from Render to local does not hit `409 Conflict`.
-- `/health`, `/data.json`, `/library.json`, `/bot.json`, `/watch/...`, `/stream/...`, and `/download/...` all work through the tunnel.
+- `/health`, `/data.json`, `/library.json`, `/bot.json`, `/watch/...`, `/stream/...`, `/download/...`, and `/admin` all work through the tunnel.
 - Close the window (or press `Ctrl+C`) when done. The bot does not run while the PC is off or asleep.
 - Uploads still use Telegram; the website only reads the bot's public endpoints.
 
@@ -146,6 +153,8 @@ Generated public site:
 - `GET /download/<id>` → friendly `Title [1080p] [Japanese].ext` filename
 - `GET /files/<name>` → raw random filename (legacy/direct link)
 - `GET /bot.json` → bot username + `https://t.me/<username>` upload link (no token)
+- `GET /admin` → admin dashboard (admin key required; no token is ever rendered)
+- `POST /admin/api/login`, `GET /admin/api/settings`, `POST /admin/api/settings`, `POST /admin/api/test`, `POST /admin/api/logout` → dashboard-only JSON API
 - `GET /health`
 - `GET /events` → SSE live refresh (`event: update`)
 - `WS /ws` → WebSocket live refresh (JSON `{ type: "update", count, items }`)
@@ -154,6 +163,8 @@ Generated public site:
 ## 4. Storage
 
 Defaults: `UPLOAD_DIR=./data/uploads`, `METADATA_PATH=./data/files.json`, `LIBRARY_PATH=./data/library.json`, `SITE_DIR=./site`. Download uploads are stored under random names; original filenames are sanitized metadata. Episode videos are not downloaded — only Telegram file IDs and metadata are stored. No file execution.
+
+Dashboard config lives in `data/settings.json`; the admin key is in `data/admin-key.txt` (or `ADMIN_KEY`). Both are gitignored. The admin key can be regenerated by deleting the file while the bot is stopped.
 
 **Local disk is not durable.** On hosts with ephemeral disk, download files and `library.json` vanish on restart. Use a persistent disk or object storage for production. Episode videos remain in Telegram even if local metadata is lost, but you would need to re-upload to rebuild the library. **Public downloads + private uploads are not a privacy boundary** for sensitive content; use auth + private storage for sensitive files.
 

@@ -4,8 +4,10 @@
 # Usage (from this folder):
 #   powershell -ExecutionPolicy Bypass -File .\start-local.ps1
 #
+# The bot token and owner ID can be added in the browser at /admin. They are
+# saved in data\settings.json (gitignored), never in the static website.
+#
 # Requirements:
-#   - TELEGRAM_BOT_TOKEN is filled in .env (never commit it)
 #   - .tools\cloudflared.exe exists
 
 $ErrorActionPreference = "Stop"
@@ -18,15 +20,20 @@ function Fail($message) {
   exit 1
 }
 
-# 1. Check token without printing it.
+# 1. Warn (but do not stop) when Telegram is not configured yet.
 $envFile = Join-Path $here ".env"
-if (-not (Test-Path $envFile)) { Fail "Missing .env. Copy .env.example to .env and add your token." }
+if (-not (Test-Path $envFile)) {
+  Write-Host "No .env found. Using defaults (polling mode, port 10000)." -ForegroundColor DarkGray
+}
 
-$tokenLine = Get-Content $envFile | Where-Object { $_ -match '^\s*TELEGRAM_BOT_TOKEN\s*=' } | Select-Object -First 1
+$tokenLine = $null
+if (Test-Path $envFile) {
+  $tokenLine = Get-Content $envFile | Where-Object { $_ -match '^\s*TELEGRAM_BOT_TOKEN\s*=' } | Select-Object -First 1
+}
 $token = ""
 if ($tokenLine) { $token = (($tokenLine -split '=', 2)[1]).Trim().Trim('"').Trim("'") }
-if (-not $token) {
-  Fail "TELEGRAM_BOT_TOKEN is empty in .env. Open the file, paste the token after TELEGRAM_BOT_TOKEN=, and save."
+if (-not $token -and -not (Test-Path (Join-Path $here "data\settings.json"))) {
+  Write-Host "Telegram is not configured yet. Finish setup in the admin dashboard." -ForegroundColor Yellow
 }
 
 # 2. Make sure the local port is free.
@@ -73,18 +80,30 @@ try {
   $env:PUBLIC_BASE_URL = $url
   $feed = "https://blackdevil320-art.github.io/anime-library-v2/telegram-feed.html?bot=" + [uri]::EscapeDataString($url)
   $localFeed = "http://127.0.0.1:4173/telegram-feed.html?bot=" + [uri]::EscapeDataString($url)
+  $adminUrl = "$url/admin"
 
   Set-Content -Path (Join-Path $here ".local-bot-url.txt") -Value $url -NoNewline
 
   Write-Host ""
-  Write-Host "Bot URL:   $url" -ForegroundColor Green
-  Write-Host "Live feed: $feed" -ForegroundColor Green
+  Write-Host "Bot URL:    $url" -ForegroundColor Green
+  Write-Host "Admin:      $adminUrl" -ForegroundColor Green
+  Write-Host "Live feed:  $feed" -ForegroundColor Green
   Write-Host "Local feed (if static server runs on 4173): $localFeed" -ForegroundColor DarkGray
   Write-Host ""
   Write-Host "Press Ctrl+C to stop the bot and the tunnel." -ForegroundColor Yellow
   Write-Host ""
 
-  node telegram-bot.mjs
+  # Exit code 42 means "settings saved, restart me". The tunnel stays up, so the
+  # public URL does not change while the bot restarts.
+  while ($true) {
+    node telegram-bot.mjs
+    if ($LASTEXITCODE -eq 42) {
+      Write-Host "Settings saved. Restarting the bot..." -ForegroundColor Cyan
+      Start-Sleep -Seconds 1
+      continue
+    }
+    break
+  }
 }
 finally {
   if ($tunnel -and -not $tunnel.HasExited) {
