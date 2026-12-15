@@ -11,6 +11,7 @@ import {
   esc,
   formatMeta,
   qs,
+  scoreOf,
   shelfStatusLabel,
   toast,
   wireImageFallbacks,
@@ -124,7 +125,7 @@ function itemHTML(item) {
           </button>
         </div>
         <p class="shelf-item__meta">
-          ${esc(formatMeta(item))}${item.score ? ` · ★ ${item.score}` : ""}
+          ${esc(formatMeta(item))}${scoreOf({ averageScore: item.score }) ? ` · ★ ${scoreOf({ averageScore: item.score })}` : ""}
         </p>
         <div class="shelf-item__controls">
           <label class="sr-only" for="status-${item.id}">Status for ${esc(item.title)}</label>

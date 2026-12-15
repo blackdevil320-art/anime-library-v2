@@ -16,6 +16,7 @@ import {
   formatLabel,
   initials,
   qs,
+  scoreOf,
   seasonLabel,
   shelfStatusLabel,
   statusLabel,
@@ -127,7 +128,8 @@ function render(media) {
     (trailer?.site === "youtube" ? `https://img.youtube.com/vi/${trailer.id}/hqdefault.jpg` : cover);
 
   const metaChips = [];
-  if (media.averageScore) metaChips.push(`<span class="chip chip--gold">★ ${media.averageScore}</span>`);
+  const score = scoreOf(media);
+  if (score) metaChips.push(`<span class="chip chip--gold">★ ${score}</span>`);
   metaChips.push(`<span class="chip">${esc(formatLabel(media.format))}</span>`);
   if (media.episodes) metaChips.push(`<span class="chip">${media.episodes} eps</span>`);
   metaChips.push(`<span class="chip">${esc(statusLabel(media.status))}</span>`);
@@ -157,7 +159,7 @@ function render(media) {
     infoRow("Studio", studios.join(", ")),
     infoRow("Source", SOURCE_LABELS[media.source] || media.source),
     infoRow("Country", media.countryOfOrigin),
-    infoRow("Score", media.averageScore ? `★ ${media.averageScore} / 100` : ""),
+    infoRow("Score", scoreOf(media) ? `★ ${scoreOf(media)} / 10` : ""),
     infoRow("Mean score", media.meanScore ? `${media.meanScore} / 100` : ""),
     infoRow("Popularity", media.popularity ? media.popularity.toLocaleString() : ""),
     infoRow("Favourites", media.favourites ? media.favourites.toLocaleString() : ""),

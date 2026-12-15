@@ -11,7 +11,7 @@ import {
   qsa,
   rememberMedia,
   renderSkeletons as renderCardSkeletons,
-  seasonLabel,
+  scoreOf,
   stripHtml,
   syncShelfButtons,
   titleOf,
@@ -58,7 +58,8 @@ function shelvesSkeleton() {
 
 function metaChips(media) {
   const chips = [];
-  if (media.averageScore) chips.push(`<span class="chip chip--gold">★ ${media.averageScore}</span>`);
+  const score = scoreOf(media);
+  if (score) chips.push(`<span class="chip chip--gold">★ ${score}</span>`);
   chips.push(`<span class="chip">${esc(formatLabel(media.format))}</span>`);
   if (media.seasonYear) chips.push(`<span class="chip">${media.seasonYear}</span>`);
   if (media.episodes) chips.push(`<span class="chip">${media.episodes} eps</span>`);
@@ -182,20 +183,24 @@ function renderShelves(data) {
     {
       title: "Trending Now",
       eyebrow: "Right now",
-      items: data.trending,
-      viewAllHref: "browse.html?sort=trending",
-    },
-    {
-      title: `Popular in ${seasonLabel(data.season)} ${data.year}`,
-      eyebrow: "This season",
-      items: data.seasonal,
-      viewAllHref: `browse.html?season=${data.season}&year=${data.year}&sort=popularity`,
-    },
-    {
-      title: "All-Time Top Rated",
-      eyebrow: "The classics",
-      items: data.top,
-      viewAllHref: "browse.html?sort=score",
+      ranked: true,
+      tabs: [
+        {
+          label: "Overall",
+          items: data.trending,
+          viewAllHref: "browse.html?sort=trending",
+        },
+        {
+          label: "This Season",
+          items: data.seasonal,
+          viewAllHref: `browse.html?season=${data.season}&year=${data.year}&sort=popularity`,
+        },
+        {
+          label: "Top Rated",
+          items: data.top,
+          viewAllHref: "browse.html?sort=score",
+        },
+      ],
     },
     {
       title: "Coming Soon",

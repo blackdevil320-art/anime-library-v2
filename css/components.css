@@ -635,6 +635,25 @@
   backdrop-filter: blur(6px);
 }
 
+.card__rank {
+  position: absolute;
+  right: 0.5rem;
+  bottom: 0.1rem;
+  z-index: 2;
+  font-family: var(--font-display);
+  font-size: clamp(1.7rem, 3vw, 2.3rem);
+  line-height: 0.85;
+  color: rgba(244, 240, 230, 0.92);
+  text-shadow: 0 2px 18px rgba(0, 0, 0, 0.85);
+  pointer-events: none;
+  transition: opacity 0.3s var(--ease), transform 0.3s var(--ease);
+}
+
+.card:hover .card__rank {
+  opacity: 0;
+  transform: translateY(4px);
+}
+
 .card__format {
   position: absolute;
   bottom: 0.55rem;
@@ -1235,10 +1254,154 @@
   color: var(--text-dim);
 }
 
+/* ============ Shelf tabs ============ */
+.shelf-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin: -0.1rem 0 1rem;
+}
+
+.shelf-tab {
+  padding: 0.42rem 0.95rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-pill);
+  background: rgba(11, 16, 32, 0.66);
+  color: var(--text-muted);
+  font-size: 0.7rem;
+  font-weight: 600;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  transition: color var(--dur) var(--ease), border-color var(--dur) var(--ease),
+    background-color var(--dur) var(--ease), box-shadow var(--dur) var(--ease);
+}
+
+.shelf-tab:hover {
+  border-color: var(--line-strong);
+  color: var(--text);
+}
+
+.shelf-tab.is-active {
+  border-color: transparent;
+  background: var(--grad-gold);
+  color: #08122b;
+  box-shadow: var(--shadow-gold);
+}
+
+/* ============ Mobile bottom nav + floating Telegram ============ */
+.bottom-nav {
+  display: none;
+}
+
+.telegram-fab {
+  position: fixed;
+  right: clamp(1rem, 2.4vw, 1.75rem);
+  bottom: clamp(1rem, 2.4vw, 1.75rem);
+  z-index: var(--z-header);
+  display: inline-flex;
+  align-items: center;
+  gap: 0.55rem;
+  padding: 0.68rem 1rem;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-pill);
+  background: rgba(11, 16, 32, 0.92);
+  color: var(--text);
+  font-size: 0.76rem;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  box-shadow: var(--shadow-md);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  transition: transform var(--dur) var(--ease), border-color var(--dur) var(--ease),
+    box-shadow var(--dur) var(--ease);
+}
+
+.telegram-fab__icon {
+  display: grid;
+  place-items: center;
+  color: var(--gold-bright);
+}
+
+.telegram-fab:hover {
+  border-color: var(--gold);
+  box-shadow: var(--shadow-md), 0 0 24px rgba(77, 141, 255, 0.28);
+  transform: translateY(-2px);
+}
+
 /* ============ Responsive ============ */
 @media (max-width: 900px) {
   :root {
     --header-h: 64px;
+  }
+
+  body {
+    padding-bottom: calc(72px + env(safe-area-inset-bottom));
+  }
+
+  .bottom-nav {
+    position: fixed;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    z-index: 60;
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    padding: 0.3rem 0.5rem calc(0.3rem + env(safe-area-inset-bottom));
+    border-top: 1px solid var(--line);
+    background: rgba(6, 9, 17, 0.96);
+    backdrop-filter: blur(18px);
+    -webkit-backdrop-filter: blur(18px);
+  }
+
+  .bottom-nav__link {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 0.22rem;
+    padding: 0.35rem 0.2rem 0.3rem;
+    border-radius: 10px;
+    font-size: 0.58rem;
+    font-weight: 600;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--text-dim);
+    transition: color var(--dur) var(--ease);
+  }
+
+  .bottom-nav__icon {
+    display: grid;
+    place-items: center;
+    width: 30px;
+    height: 24px;
+  }
+
+  .bottom-nav__link.is-active {
+    color: var(--gold-bright);
+  }
+
+  .bottom-nav__link.is-active .bottom-nav__icon {
+    filter: drop-shadow(0 0 8px rgba(77, 141, 255, 0.5));
+  }
+
+  .bottom-nav__badge {
+    position: absolute;
+    top: 0.05rem;
+    right: calc(50% - 27px);
+    min-width: 17px;
+    padding: 0.02rem 0.3rem;
+    border-radius: var(--radius-pill);
+    background: rgba(77, 141, 255, 0.24);
+    color: var(--gold-bright);
+    font-size: 0.58rem;
+    font-weight: 700;
+    letter-spacing: 0;
+    text-align: center;
+  }
+
+  /* The bottom nav already has a Downloads tab on phones. */
+  .telegram-fab {
+    display: none;
   }
 
   .nav {

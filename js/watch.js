@@ -9,6 +9,7 @@ import {
   formatMeta,
   qs,
   rememberMedia,
+  scoreOf,
   seasonLabel,
   statusLabel,
   stripHtml,
@@ -165,7 +166,8 @@ function playerHTML(media, trailer, streamingLinks) {
 
 function metaChips(media) {
   const chips = [];
-  if (media.averageScore) chips.push(`<span class="chip chip--gold">★ ${media.averageScore}</span>`);
+  const score = scoreOf(media);
+  if (score) chips.push(`<span class="chip chip--gold">★ ${score}</span>`);
   chips.push(`<span class="chip">${esc(formatLabel(media.format))}</span>`);
   if (media.episodes) chips.push(`<span class="chip">${media.episodes} eps</span>`);
   if (media.seasonYear) chips.push(`<span class="chip">${media.seasonYear}</span>`);

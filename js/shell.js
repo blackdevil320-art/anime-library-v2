@@ -5,6 +5,7 @@ import {
   esc,
   titleOf,
   formatMeta,
+  scoreOf,
   toast,
   wireImageFallbacks,
   qs,
@@ -27,6 +28,7 @@ const ICONS = {
   browse: `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8.2"/><path d="m14.6 9.4-1.5 3.7-3.7 1.5 1.5-3.7 3.7-1.5Z"/></svg>`,
   shelf: `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 4h12v16.5l-6-3.8-6 3.8V4Z"/></svg>`,
   downloads: `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v10.5m0 0 4-4m-4 4-4-4M5 20h14"/></svg>`,
+  telegram: `<svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true"><path d="M20.7 4.3 18 19.5c-.2 1-.8 1.2-1.6.8l-4.4-3.2-2.1 2c-.2.2-.4.4-.9.4l.3-4.4 8.1-7.3c.4-.3-.1-.5-.5-.2L6.8 13.9 2.5 12.5c-.9-.3-.9-.9.2-1.3l16.6-6.4c.8-.3 1.5.1 1.4 1.5Z"/></svg>`,
 };
 
 let initialized = false;
@@ -136,6 +138,35 @@ function footerHTML() {
   `;
 }
 
+function bottomNavHTML() {
+  return `
+    <nav class="bottom-nav" aria-label="Quick navigation">
+      <a class="bottom-nav__link" href="index.html" data-nav="home">
+        <span class="bottom-nav__icon">${ICONS.home}</span>Home
+      </a>
+      <a class="bottom-nav__link" href="browse.html" data-nav="browse">
+        <span class="bottom-nav__icon">${ICONS.browse}</span>Browse
+      </a>
+      <a class="bottom-nav__link" href="watchlist.html" data-nav="shelf">
+        <span class="bottom-nav__icon">${ICONS.shelf}</span>My Shelf
+        <span class="bottom-nav__badge" data-shelf-count hidden>0</span>
+      </a>
+      <a class="bottom-nav__link" href="telegram-feed.html" data-nav="telegram">
+        <span class="bottom-nav__icon">${ICONS.downloads}</span>Downloads
+      </a>
+    </nav>
+  `;
+}
+
+function telegramFabHTML() {
+  return `
+    <a class="telegram-fab" href="telegram-feed.html" aria-label="Open the Telegram download feed">
+      <span class="telegram-fab__icon">${ICONS.telegram}</span>
+      <span class="telegram-fab__label">Telegram</span>
+    </a>
+  `;
+}
+
 function updateShelfBadge() {
   const count = getShelfCount();
   qsa("[data-shelf-count]").forEach((badge) => {
@@ -228,7 +259,7 @@ function initSearch() {
             <span class="search-result__title">${esc(titleOf(media))}</span>
             <span class="search-result__meta">${esc(formatMeta(media))}</span>
           </span>
-          ${media.averageScore ? `<span class="search-result__score">★ ${media.averageScore}</span>` : ""}
+          ${scoreOf(media) ? `<span class="search-result__score">★ ${scoreOf(media)}</span>` : ""}
         </a>`
       )
       .join("");
@@ -341,6 +372,8 @@ export function initShell() {
   else document.body.insertAdjacentHTML("afterbegin", headerHTML());
   document.body.insertAdjacentHTML("beforeend", searchOverlayHTML());
   document.body.insertAdjacentHTML("beforeend", footerHTML());
+  document.body.insertAdjacentHTML("beforeend", bottomNavHTML());
+  document.body.insertAdjacentHTML("beforeend", telegramFabHTML());
 
   markActiveNav();
   updateShelfBadge();

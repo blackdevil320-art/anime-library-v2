@@ -60,6 +60,12 @@ export function coverOf(media) {
   return media?.coverImage?.extraLarge || media?.coverImage?.large || "";
 }
 
+/** AniList scores are 0-100; show them the way streaming sites do (8.7). */
+export function scoreOf(media) {
+  const score = Number(media?.averageScore);
+  return Number.isFinite(score) && score > 0 ? (score / 10).toFixed(1) : "";
+}
+
 export function bannerOf(media) {
   return media?.bannerImage || coverOf(media);
 }
@@ -158,10 +164,10 @@ export function toast(message, type = "success") {
 }
 
 /* ============ Cards ============ */
-export function cardHTML(media) {
+export function cardHTML(media, { rank = 0 } = {}) {
   const title = titleOf(media);
   const cover = coverOf(media);
-  const score = media?.averageScore;
+  const score = scoreOf(media);
   const color = media?.coverImage?.color || "#1a1815";
   const onShelf = isOnShelf(media.id);
 
@@ -172,6 +178,7 @@ export function cardHTML(media) {
           ${cover ? `<img src="${esc(cover)}" alt="${esc(title)} cover" loading="lazy" decoding="async" width="230" height="345">` : ""}
           <span class="card__gradient"></span>
           ${score ? `<span class="card__score">★ ${score}</span>` : ""}
+          ${rank ? `<span class="card__rank" aria-hidden="true">${rank}</span>` : ""}
           <span class="card__format">${esc(formatLabel(media.format))}</span>
           <span class="card__hover">
             <span class="card__hover-title">${esc(title)}</span>
@@ -227,11 +234,13 @@ export function syncShelfButtons(root = document) {
   });
 }
 
-export function renderCards(container, items, { append = false } = {}) {
+export function renderCards(container, items, { append = false, ranked = false } = {}) {
   if (!container) return [];
   const list = (items || []).filter(Boolean);
   list.forEach(rememberMedia);
-  const html = list.map(cardHTML).join("");
+  const html = list
+    .map((media, index) => cardHTML(media, { rank: ranked ? index + 1 : 0 }))
+    .join("");
   if (append) container.insertAdjacentHTML("beforeend", html);
   else container.innerHTML = html;
   wireImageFallbacks(container);
@@ -255,8 +264,39 @@ export function renderSkeletons(container, count = 6) {
 }
 
 /* ============ Shelves ============ */
-export function buildShelf({ title, eyebrow = "", items, viewAllHref, viewAllLabel = "View all" }) {
-  if (!items || !items.length) return null;
+export function buildShelf({
+  title,
+  eyebrow = "",
+  items,
+  viewAllHref,
+  viewAllLabel = "View all",
+  ranked = false,
+  tabs = null,
+}) {
+  const tabList = Array.isArray(tabs) && tabs.length > 1 ? tabs : null;
+  const initial = tabList ? tabList[0] : null;
+  const shelfItems = initial ? initial.items : items;
+  const shelfHref = (initial ? initial.viewAllHref : viewAllHref) || "";
+
+  if (!shelfItems || !shelfItems.length) return null;
+
+  const tabsHTML = tabList
+    ? `
+      <div class="shelf-tabs" role="tablist" aria-label="${esc(title)} views">
+        ${tabList
+          .map(
+            (tab, index) => `
+          <button
+            class="shelf-tab${index === 0 ? " is-active" : ""}"
+            type="button"
+            role="tab"
+            aria-selected="${index === 0}"
+            data-shelf-tab="${index}"
+          >${esc(tab.label)}</button>`
+          )
+          .join("")}
+      </div>`
+    : "";
 
   const section = document.createElement("section");
   section.className = "shelf-section";
@@ -266,8 +306,9 @@ export function buildShelf({ title, eyebrow = "", items, viewAllHref, viewAllLab
         ${eyebrow ? `<p class="shelf-eyebrow">${esc(eyebrow)}</p>` : ""}
         <h2 class="shelf-title">${esc(title)}</h2>
       </div>
-      ${viewAllHref ? `<a class="shelf-view" href="${esc(viewAllHref)}" aria-label="${esc(viewAllLabel)}: ${esc(title)}">${esc(viewAllLabel)} <span aria-hidden="true">→</span></a>` : ""}
+      ${shelfHref ? `<a class="shelf-view" href="${esc(shelfHref)}" aria-label="${esc(viewAllLabel)}: ${esc(title)}">${esc(viewAllLabel)} <span aria-hidden="true">→</span></a>` : ""}
     </div>
+    ${tabsHTML}
     <div class="shelf-track-wrap">
       <button class="shelf-arrow shelf-arrow--prev" type="button" aria-label="Scroll left" hidden>‹</button>
       <div class="shelf-track" tabindex="0" aria-label="${esc(title)}"></div>
@@ -276,7 +317,8 @@ export function buildShelf({ title, eyebrow = "", items, viewAllHref, viewAllLab
   `;
 
   const track = section.querySelector(".shelf-track");
-  renderCards(track, items);
+  const viewAll = section.querySelector(".shelf-view");
+  renderCards(track, shelfItems, { ranked });
 
   const prev = section.querySelector(".shelf-arrow--prev");
   const next = section.querySelector(".shelf-arrow--next");
@@ -286,6 +328,27 @@ export function buildShelf({ title, eyebrow = "", items, viewAllHref, viewAllLab
     prev.hidden = track.scrollLeft < 24;
     next.hidden = maxScroll < 24 || track.scrollLeft >= maxScroll - 24;
   };
+
+  if (tabList) {
+    const tabsEl = section.querySelector(".shelf-tabs");
+    tabsEl.addEventListener("click", (event) => {
+      const button = event.target.closest("[data-shelf-tab]");
+      if (!button) return;
+      const tab = tabList[Number(button.dataset.shelfTab)];
+      if (!tab) return;
+
+      qsa(".shelf-tab", tabsEl).forEach((tabButton) => {
+        const active = tabButton === button;
+        tabButton.classList.toggle("is-active", active);
+        tabButton.setAttribute("aria-selected", String(active));
+      });
+
+      renderCards(track, tab.items, { ranked });
+      if (viewAll && tab.viewAllHref) viewAll.href = tab.viewAllHref;
+      track.scrollLeft = 0;
+      requestAnimationFrame(updateArrows);
+    });
+  }
 
   prev.addEventListener("click", () => {
     track.scrollBy({ left: -Math.round(track.clientWidth * 0.8), behavior: "smooth" });
