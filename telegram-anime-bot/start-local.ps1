@@ -51,8 +51,11 @@ $errLog = Join-Path $here "cloudflared.err.log"
 Remove-Item $outLog, $errLog -Force -ErrorAction SilentlyContinue
 
 Write-Host "Starting Cloudflare tunnel..." -ForegroundColor Cyan
+# HTTP/2 over TCP is slower to start than QUIC but survives networks that
+# silently drop UDP. Override with TUNNEL_PROTOCOL=quic if you prefer.
+$tunnelProtocol = if ($env:TUNNEL_PROTOCOL) { $env:TUNNEL_PROTOCOL } else { "http2" }
 $tunnel = Start-Process -FilePath $cloudflared `
-  -ArgumentList @("tunnel", "--url", "http://127.0.0.1:10000", "--no-autoupdate") `
+  -ArgumentList @("tunnel", "--url", "http://127.0.0.1:10000", "--no-autoupdate", "--protocol", $tunnelProtocol) `
   -RedirectStandardOutput $outLog -RedirectStandardError $errLog `
   -WindowStyle Hidden -PassThru
 

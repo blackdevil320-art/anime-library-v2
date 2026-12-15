@@ -1,0 +1,13 @@
+{
+  "name": "anime-library-v2",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Static anime library site with Telegram feed",
+  "scripts": {
+    "serve": "python -m http.server 4173",
+    "screenshot": "playwright screenshot"
+  },
+  "devDependencies": {
+    "playwright": "^1.66.0"
+  }
+}
