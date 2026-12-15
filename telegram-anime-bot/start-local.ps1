@@ -87,9 +87,21 @@ try {
 
   Set-Content -Path (Join-Path $here ".local-bot-url.txt") -Value $url -NoNewline
 
+  # Some home/office DNS filters reject the quick-tunnel hostname even though it
+  # resolves on public DNS. Warn instead of leaving a confusing dead link.
+  try {
+    Resolve-DnsName -Name ([uri]$url).Host -Type A -ErrorAction Stop | Out-Null
+  } catch {
+    Write-Host ""
+    Write-Host "Note: this PC's DNS could not resolve the tunnel hostname." -ForegroundColor Yellow
+    Write-Host "Public visitors are unaffected. To open it from this PC, set DNS to" -ForegroundColor Yellow
+    Write-Host "1.1.1.1 (or enable secure DNS in the browser), or use the local Admin URL." -ForegroundColor Yellow
+  }
+
   Write-Host ""
   Write-Host "Bot URL:    $url" -ForegroundColor Green
   Write-Host "Admin:      $adminUrl" -ForegroundColor Green
+  Write-Host "Local Admin: http://127.0.0.1:10000/admin" -ForegroundColor DarkGray
   Write-Host "Live feed:  $feed" -ForegroundColor Green
   Write-Host "Local feed (if static server runs on 4173): $localFeed" -ForegroundColor DarkGray
   Write-Host ""
