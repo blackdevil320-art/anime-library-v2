@@ -191,20 +191,28 @@ function recordLoginFailure(ip) {
   entry.count += 1;
 }
 
+function bodyLength(body) {
+  if (body === undefined || body === null) return 0;
+  return Buffer.isBuffer(body) ? body.length : Buffer.byteLength(String(body));
+}
+
 function sendJson(res, status, payload) {
+  const body = JSON.stringify(payload);
   res.writeHead(status, {
     "Content-Type": "application/json; charset=utf-8",
+    "Content-Length": bodyLength(body),
     "Cache-Control": "no-store",
     "X-Content-Type-Options": "nosniff",
     "X-Frame-Options": "DENY",
     "Referrer-Policy": "no-referrer",
   });
-  res.end(JSON.stringify(payload));
+  res.end(body);
 }
 
 function sendHtml(res, status, html) {
   res.writeHead(status, {
     "Content-Type": "text/html; charset=utf-8",
+    "Content-Length": bodyLength(html),
     "Cache-Control": "no-store",
     "X-Content-Type-Options": "nosniff",
     "X-Frame-Options": "DENY",
@@ -1459,7 +1467,12 @@ function readBody(req) {
 }
 
 function send(res, status, body, headers = {}) {
-  res.writeHead(status, { "X-Content-Type-Options": "nosniff", "Access-Control-Allow-Origin": CORS_ORIGIN, ...headers });
+  res.writeHead(status, {
+    "X-Content-Type-Options": "nosniff",
+    "Access-Control-Allow-Origin": CORS_ORIGIN,
+    "Content-Length": bodyLength(body),
+    ...headers,
+  });
   res.end(body);
 }
 

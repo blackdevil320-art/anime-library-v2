@@ -140,7 +140,7 @@ What `render.yaml` does:
 
 ### Option B: run the bot on this PC (free, temporary)
 
-Skip Render while testing. The bot runs in **polling** mode and a temporary HTTPS tunnel gives it a public URL (Cloudflare quick tunnel first, with a serveo.net SSH fallback):
+Skip Render while testing. The bot runs in **polling** mode and a temporary HTTPS tunnel gives it a public URL (Cloudflare quick tunnel first, with Tunnelmole and serveo.net SSH fallbacks):
 
 1. `@BotFather` → `/revoke` → choose the bot → copy the new token.
 2. The token goes in the **admin dashboard**, not in the website or chat:
@@ -168,7 +168,7 @@ If no token is configured yet, the bot serves a setup page at `/` and waits for 
 
 > The tunnel URL changes every restart. The PC must stay on and awake. Downloads and `library.json` live in `telegram-anime-bot/data/` (gitignored). Polling clears any leftover webhook automatically, so switching from Render does not cause `409 Conflict`.
 
-> If Cloudflare quick tunnels are rate-limited, the launcher falls back to a free `serveo.net` SSH tunnel; if that also fails, it runs in local-only mode (`http://127.0.0.1:10000`). Free Serveo shows a one-time browser warning on HTML pages such as `/admin` and `/watch/...`; use the local admin URL on this PC, and keep in mind that `library.json`, `/stream/...`, and `/episode/...` work without the warning.
+> If Cloudflare quick tunnels are rate-limited or their hostname does not resolve publicly, the launcher falls back to a free Tunnelmole tunnel (`npx --yes tunnelmole 10000`), then to a free `serveo.net` SSH tunnel; if all fail, it runs in local-only mode (`http://127.0.0.1:10000`). Free tunnels are slower than Cloudflare and change URL on every restart; Tunnelmole includes your public IP in the hostname. Free Serveo shows a one-time browser warning on HTML pages such as `/admin` and `/watch/...`; use the local admin URL on this PC, and keep in mind that `library.json`, `/stream/...`, and `/episode/...` work without the warning.
 
 ### Option C: 2 GB uploads with a local Bot API server
 

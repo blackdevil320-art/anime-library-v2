@@ -12,3 +12,5 @@ cloudflared.out.log
 cloudflared.err.log
 serveo.out.log
 serveo.err.log
+tunnelmole.out.log
+tunnelmole.err.log

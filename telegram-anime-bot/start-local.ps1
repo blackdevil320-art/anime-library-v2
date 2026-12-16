@@ -1,5 +1,6 @@
 # Runs the Telegram bot on this PC in polling mode and exposes it with a
-# Cloudflare quick tunnel. The tunnel URL changes every time you restart.
+# temporary HTTPS tunnel (Cloudflare quick tunnel first, then Tunnelmole or a
+# serveo.net SSH fallback). The tunnel URL changes every time you restart.
 #
 # Usage (from this folder):
 #   powershell -ExecutionPolicy Bypass -File .\start-local.ps1
@@ -8,7 +9,7 @@
 # saved in data\settings.json (gitignored), never in the static website.
 #
 # Requirements:
-#   - .tools\cloudflared.exe exists
+#   - .tools\cloudflared.exe (optional; falls back to npx tunnelmole / ssh)
 
 $ErrorActionPreference = "Stop"
 $here = Split-Path -Parent $MyInvocation.MyCommand.Path
@@ -53,6 +54,36 @@ function Test-PublicHost($name) {
   }
 }
 
+function Wait-TunnelUrl($proc, $logs, $pattern, $tries) {
+  for ($i = 0; $i -lt $tries; $i++) {
+    Start-Sleep -Milliseconds 500
+    if ($proc.HasExited) { return $null }
+    foreach ($log in $logs) {
+      if (-not (Test-Path $log)) { continue }
+      $text = Get-Content $log -Raw -ErrorAction SilentlyContinue
+      if (-not $text) { continue }
+      $match = [regex]::Match($text, $pattern)
+      if ($match.Success) { return $match.Value }
+    }
+  }
+  return $null
+}
+
+function Wait-PublicHost($url, $tries) {
+  for ($i = 0; $i -lt $tries; $i++) {
+    if (Test-PublicHost ([uri]$url).Host) { return $true }
+    Start-Sleep -Seconds 1
+  }
+  return $false
+}
+
+function Stop-Tree($proc) {
+  if ($proc -and -not $proc.HasExited) {
+    & taskkill /PID $proc.Id /T /F 2>$null | Out-Null
+    if (-not $proc.HasExited) { Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue }
+  }
+}
+
 $outLog = Join-Path $here "cloudflared.out.log"
 $errLog = Join-Path $here "cloudflared.err.log"
 $tunnel = $null
@@ -70,27 +101,11 @@ try {
       -RedirectStandardOutput $outLog -RedirectStandardError $errLog `
       -WindowStyle Hidden -PassThru
 
-    for ($i = 0; $i -lt 90; $i++) {
-      Start-Sleep -Milliseconds 500
-      if ($tunnel.HasExited) { break }
-      foreach ($log in @($outLog, $errLog)) {
-        if (-not (Test-Path $log)) { continue }
-        $text = Get-Content $log -Raw -ErrorAction SilentlyContinue
-        if (-not $text) { continue }
-        $match = [regex]::Match($text, 'https://[a-z0-9-]+\.trycloudflare\.com')
-        if ($match.Success) { $url = $match.Value; break }
-      }
-      if ($url) { break }
-    }
+    $url = Wait-TunnelUrl $tunnel @($outLog, $errLog) 'https://[a-z0-9-]+\.trycloudflare\.com' 90
 
     if ($url) {
-      $resolved = $false
-      for ($i = 0; $i -lt 12; $i++) {
-        if (Test-PublicHost ([uri]$url).Host) { $resolved = $true; break }
-        Start-Sleep -Seconds 1
-      }
-      if (-not $resolved) {
-        Write-Host "Cloudflare tunnel URL did not resolve publicly; trying SSH fallback..." -ForegroundColor Yellow
+      if (-not (Wait-PublicHost $url 6)) {
+        Write-Host "Cloudflare tunnel URL did not resolve publicly; trying another tunnel..." -ForegroundColor Yellow
         $url = $null
       }
     }
@@ -103,16 +118,54 @@ try {
           Select-Object -Last 1)
       }
       if ($reason) { Write-Host "  $reason" -ForegroundColor DarkGray }
-      if ($tunnel -and -not $tunnel.HasExited) {
-        Stop-Process -Id $tunnel.Id -Force -ErrorAction SilentlyContinue
-      }
+      Stop-Tree $tunnel
       $tunnel = $null
     }
   } else {
-    Write-Host "cloudflared not found; skipping to SSH fallback..." -ForegroundColor DarkGray
+    Write-Host "cloudflared not found; skipping to Tunnelmole fallback..." -ForegroundColor DarkGray
   }
 
-  # 3b. Fall back to a free serveo.net SSH tunnel when Cloudflare is rate-limited.
+  # 3b. Fall back to Tunnelmole (via npx) when Cloudflare is unavailable.
+  $npxExe = (Get-Command npx.cmd -ErrorAction SilentlyContinue).Source
+  $nodeExe = (Get-Command node.exe -ErrorAction SilentlyContinue).Source
+  if (-not $url -and $npxExe -and $nodeExe) {
+    $outLog = Join-Path $here "tunnelmole.out.log"
+    $errLog = Join-Path $here "tunnelmole.err.log"
+    Remove-Item $outLog, $errLog -Force -ErrorAction SilentlyContinue
+    Write-Host "Starting Tunnelmole fallback tunnel..." -ForegroundColor Cyan
+    # Tunnelmole refuses to start unless something is already listening on the
+    # port. Hold the port with a tiny placeholder until the URL is assigned;
+    # the real bot starts on it once the tunnel is up.
+    $placeholder = $null
+    try {
+      $placeholder = Start-Process -FilePath $nodeExe `
+        -ArgumentList @("-e", "require('net').createServer().listen(10000)") `
+        -WindowStyle Hidden -PassThru
+      Start-Sleep -Milliseconds 800
+      $tunnel = Start-Process -FilePath $npxExe `
+        -ArgumentList @("--yes", "tunnelmole", "10000") `
+        -RedirectStandardOutput $outLog -RedirectStandardError $errLog `
+        -WindowStyle Hidden -PassThru
+      $url = Wait-TunnelUrl $tunnel @($outLog, $errLog) 'https://[a-z0-9-]+\.tunnelmole\.net' 120
+    } finally {
+      Stop-Tree $placeholder
+    }
+
+    if ($url) {
+      if (-not (Wait-PublicHost $url 8)) {
+        Write-Host "Tunnelmole URL did not resolve publicly." -ForegroundColor Yellow
+        $url = $null
+      }
+    }
+
+    if (-not $url) {
+      Write-Host "Tunnelmole fallback did not become ready." -ForegroundColor Yellow
+      Stop-Tree $tunnel
+      $tunnel = $null
+    }
+  }
+
+  # 3c. Last resort: free serveo.net SSH tunnel.
   $sshExe = (Get-Command ssh.exe -ErrorAction SilentlyContinue).Source
   if (-not $url -and $sshExe) {
     $outLog = Join-Path $here "serveo.out.log"
@@ -121,6 +174,7 @@ try {
     Write-Host "Starting SSH fallback tunnel (serveo.net)..." -ForegroundColor Cyan
     $tunnel = Start-Process -FilePath $sshExe `
       -ArgumentList @(
+        "-T",
         "-o", "StrictHostKeyChecking=no",
         "-o", "UserKnownHostsFile=NUL",
         "-o", "ServerAliveInterval=30",
@@ -131,26 +185,10 @@ try {
       -RedirectStandardOutput $outLog -RedirectStandardError $errLog `
       -WindowStyle Hidden -PassThru
 
-    for ($i = 0; $i -lt 60; $i++) {
-      Start-Sleep -Milliseconds 500
-      if ($tunnel.HasExited) { break }
-      foreach ($log in @($outLog, $errLog)) {
-        if (-not (Test-Path $log)) { continue }
-        $text = Get-Content $log -Raw -ErrorAction SilentlyContinue
-        if (-not $text) { continue }
-        $match = [regex]::Match($text, 'https://[a-z0-9-]+\.(?:serveousercontent\.com|serveo\.net)')
-        if ($match.Success) { $url = $match.Value; break }
-      }
-      if ($url) { break }
-    }
+    $url = Wait-TunnelUrl $tunnel @($outLog, $errLog) 'https://[a-z0-9-]+\.(?:serveousercontent\.com|serveo\.net)' 60
 
     if ($url) {
-      $resolved = $false
-      for ($i = 0; $i -lt 10; $i++) {
-        if (Test-PublicHost ([uri]$url).Host) { $resolved = $true; break }
-        Start-Sleep -Seconds 1
-      }
-      if (-not $resolved) {
+      if (-not (Wait-PublicHost $url 8)) {
         Write-Host "SSH fallback URL did not resolve publicly." -ForegroundColor Yellow
         $url = $null
       }
@@ -158,9 +196,7 @@ try {
 
     if (-not $url) {
       Write-Host "SSH fallback tunnel did not become ready." -ForegroundColor Yellow
-      if ($tunnel -and -not $tunnel.HasExited) {
-        Stop-Process -Id $tunnel.Id -Force -ErrorAction SilentlyContinue
-      }
+      Stop-Tree $tunnel
       $tunnel = $null
     }
   }
@@ -326,8 +362,6 @@ finally {
   if ($localApiProcess -and -not $localApiProcess.HasExited) {
     Stop-Process -Id $localApiProcess.Id -Force -ErrorAction SilentlyContinue
   }
-  if ($tunnel -and -not $tunnel.HasExited) {
-    Stop-Process -Id $tunnel.Id -Force -ErrorAction SilentlyContinue
-  }
+  Stop-Tree $tunnel
   Write-Host "Tunnel stopped." -ForegroundColor DarkGray
 }
