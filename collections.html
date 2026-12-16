@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Collections — Anime Library</title>
+  <meta name="description" content="Curated anime collections by mood, genre, and format. Pick a shelf and find your next favorite on Anime Library.">
+  <meta name="theme-color" content="#05070c">
+  <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="preconnect" href="https://s4.anilist.co" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Marcellus&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/tokens.css">
+  <link rel="stylesheet" href="css/base.css">
+  <link rel="stylesheet" href="css/components.css">
+  <link rel="stylesheet" href="css/pages.css">
+</head>
+<body data-page="collections">
+  <a class="skip-link" href="#main">Skip to content</a>
+
+  <main id="main" class="container">
+    <header class="page-head">
+      <p class="eyebrow">Curated shelves</p>
+      <h1 class="page-title">Collections</h1>
+      <p class="page-lede">Moods, genres, and complete marathons. Pick a collection and let the shelf do the choosing.</p>
+    </header>
+
+    <div class="collections-toolbar">
+      <label class="field field--search">
+        <span>Search collections</span>
+        <input class="input" type="search" id="collection-search" placeholder="Romance, mecha, movie night…" autocomplete="off">
+      </label>
+      <p class="result-count" id="collection-count">Loading collections…</p>
+    </div>
+
+    <div class="collection-grid" id="collections-grid"></div>
+    <div id="collections-empty" hidden></div>
+  </main>
+
+  <script type="module" src="js/collections.js"></script>
+</body>
+</html>

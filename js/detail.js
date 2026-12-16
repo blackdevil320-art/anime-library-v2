@@ -50,6 +50,153 @@ const SOURCE_LABELS = {
   OTHER: "Other",
 };
 
+const BOT_BASE_KEY = "telegramBotBase";
+
+function botBase() {
+  try {
+    return String(localStorage.getItem(BOT_BASE_KEY) || "").replace(/\/+$/, "");
+  } catch {
+    return "";
+  }
+}
+
+function botUrl(base, value) {
+  const path = String(value || "");
+  if (/^https?:\/\//i.test(path)) return path;
+  return `${base}${path.startsWith("/") ? "" : "/"}${path}`;
+}
+
+function normalizeName(value) {
+  return String(value || "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim();
+}
+
+function qualityWeight(value) {
+  const match = /(\d{3,4})p/i.exec(String(value || ""));
+  return match ? Number(match[1]) : 0;
+}
+
+function sizeLabel(bytes) {
+  const size = Number(bytes || 0);
+  if (!Number.isFinite(size) || size <= 0) return "";
+  const units = ["B", "KB", "MB", "GB"];
+  let unit = 0;
+  let value = size;
+  while (value >= 1024 && unit < units.length - 1) {
+    value /= 1024;
+    unit += 1;
+  }
+  return `${value.toFixed(value >= 10 || unit === 0 ? 0 : 1)} ${units[unit]}`;
+}
+
+async function loadTelegramLibrary(media) {
+  const mount = qs("#telegram-library");
+  if (!mount) return;
+  const base = botBase();
+  if (!base) return;
+
+  mount.innerHTML = `
+    <section class="detail-section tg-library">
+      <p class="info-note">Checking the Telegram library…</p>
+    </section>`;
+
+  try {
+    const response = await fetch(`${base}/library.json`, {
+      headers: { Accept: "application/json" },
+    });
+    if (!response.ok) throw new Error(`Library request failed (${response.status}).`);
+    const library = await response.json();
+
+    const names = new Set(
+      [media.title?.romaji, media.title?.english, media.title?.native, ...(media.synonyms || [])]
+        .filter(Boolean)
+        .map(normalizeName)
+    );
+    const show = (library.shows || []).find(
+      (entry) => names.has(normalizeName(entry.title)) || names.has(normalizeName(entry.slug))
+    );
+    const episodes = (show?.episodes || [])
+      .slice()
+      .sort((a, b) => Number(a.number) - Number(b.number));
+
+    if (!show || !episodes.length) {
+      mount.innerHTML = `
+        <section class="detail-section tg-library">
+          <div class="tg-library__head">
+            <div>
+              <p class="eyebrow">Telegram library</p>
+              <h2>Not uploaded yet</h2>
+            </div>
+          </div>
+          <p class="tg-library__note info-note">
+            This title is not in the owner's Telegram library yet.
+            <a href="telegram-feed.html">Open Downloads</a> to see what is available now.
+          </p>
+        </section>`;
+      return;
+    }
+
+    const episodeRows = episodes
+      .map((episode) => {
+        const qualities = (episode.qualities || [])
+          .slice()
+          .sort((a, b) => qualityWeight(b.quality) - qualityWeight(a.quality));
+        const best = qualities[0];
+        const qualityLinks = qualities
+          .map((quality) => {
+            const watch = quality.streamPath || quality.downloadPath;
+            if (!watch) return "";
+            return `<a class="tg-quality" href="${esc(botUrl(base, watch))}" target="_blank" rel="noopener noreferrer">${esc(
+              quality.quality || "Original"
+            )} · Watch</a>`;
+          })
+          .join("");
+        const download = best?.downloadPath
+          ? `<a class="tg-quality tg-quality--dl" href="${esc(botUrl(base, best.downloadPath))}" target="_blank" rel="noopener noreferrer">Download ${esc(
+              best.quality || ""
+            )}${best.size ? ` · ${esc(sizeLabel(best.size))}` : ""}</a>`
+          : "";
+        return `
+          <div class="tg-episode">
+            <span class="tg-episode__num">EP ${String(episode.number).padStart(2, "0")}</span>
+            <div class="tg-episode__qualities">${qualityLinks}${download}</div>
+          </div>`;
+      })
+      .join("");
+
+    mount.innerHTML = `
+      <section class="detail-section tg-library">
+        <div class="tg-library__head">
+          <div>
+            <p class="eyebrow">Telegram library</p>
+            <h2>Watch episodes</h2>
+          </div>
+          <span class="chip chip--gold">${Number(show.episodeCount) || episodes.length} episodes</span>
+        </div>
+        <div class="tg-episodes">${episodeRows}</div>
+        <p class="tg-library__note info-note">
+          Streamed from the Telegram bot. Only watch files you own or have permission to distribute.
+        </p>
+      </section>`;
+  } catch (error) {
+    mount.innerHTML = `
+      <section class="detail-section tg-library">
+        <div class="tg-library__head">
+          <div>
+            <p class="eyebrow">Telegram library</p>
+            <h2>Library offline</h2>
+          </div>
+        </div>
+        <p class="tg-library__note info-note">
+          Could not reach the Telegram bot at <code>${esc(base)}</code>. ${esc(error.message)}
+        </p>
+        <a class="btn btn--ghost btn--sm" href="telegram-feed.html">Open Downloads</a>
+      </section>`;
+  }
+}
+
 function showSkeleton() {
   root.innerHTML = `
     <div class="detail-hero" style="min-height:420px">
@@ -270,6 +417,7 @@ function render(media) {
 
     <div class="container detail-body">
       <div class="detail-main">
+        <div id="telegram-library"></div>
         <section class="detail-section">
           <h2>Synopsis</h2>
           <p class="synopsis">${esc(description || "No synopsis is available for this title yet.")}</p>
@@ -304,6 +452,8 @@ function render(media) {
     <div class="container" id="detail-recs"></div>
     <div class="container" id="detail-related"></div>
   `;
+
+  loadTelegramLibrary(media);
 
   const select = qs("#shelf-status");
   select.addEventListener("change", () => {

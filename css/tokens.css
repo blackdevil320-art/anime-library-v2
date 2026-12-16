@@ -1,17 +1,17 @@
-:root {
-  /* Palette: navy blue + black. */
+﻿:root {
+  /* Palette: navy black + library gold. */
   --bg: #05070c;
   --bg-soft: #070b14;
   --surface: #0b1020;
   --surface-2: #0f1730;
   --surface-3: #16203c;
-  --line: rgba(77, 141, 255, 0.18);
-  --line-strong: rgba(77, 141, 255, 0.32);
-  /* Accent tokens kept for compatibility; values are navy blue. */
-  --gold: #4d8dff;
-  --gold-bright: #9ec1ff;
-  --gold-deep: #245bd6;
-  --grad-gold: linear-gradient(135deg, #9ec1ff 0%, #4d8dff 45%, #245bd6 100%);
+  --line: rgba(245, 196, 81, 0.16);
+  --line-strong: rgba(245, 196, 81, 0.3);
+  /* Accent tokens kept for compatibility; values are library gold. */
+  --gold: #f5c451;
+  --gold-bright: #ffd97a;
+  --gold-deep: #c9962e;
+  --grad-gold: linear-gradient(135deg, #ffe3a3 0%, #f5c451 45%, #c9962e 100%);
   --text: #f4f0e6;
   --text-muted: #a8a294;
   --text-dim: #8c8478;
@@ -21,7 +21,7 @@
   /* Shadows */
   --shadow-lg: 0 30px 80px rgba(0, 0, 0, 0.55);
   --shadow-md: 0 14px 40px rgba(0, 0, 0, 0.45);
-  --shadow-gold: 0 10px 40px rgba(77, 141, 255, 0.18);
+  --shadow-gold: 0 10px 40px rgba(245, 196, 81, 0.18);
 
   /* Type */
   --font-display: "Marcellus", "Times New Roman", serif;
@@ -53,3 +53,4 @@
   --z-overlay: 100;
   --z-toast: 200;
 }
+

@@ -26,6 +26,9 @@ const ICONS = {
   menu: `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>`,
   home: `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 10.5 12 4l8 6.5V20a1 1 0 0 1-1 1h-4.5v-6h-5v6H5a1 1 0 0 1-1-1v-9.5Z"/></svg>`,
   browse: `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8.2"/><path d="m14.6 9.4-1.5 3.7-3.7 1.5 1.5-3.7 3.7-1.5Z"/></svg>`,
+  series: `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="6" width="18" height="13" rx="2.2"/><path d="M8 3.5 12 6l4-2.5M10.5 10.5v4.6l4-2.3-4-2.3Z"/></svg>`,
+  movies: `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4.5" width="18" height="15" rx="2"/><path d="M7 4.5v15M17 4.5v15M3 9h4M3 15h4M17 9h4M17 15h4"/></svg>`,
+  collections: `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 3.5 8.5 4.2-8.5 4.3-8.5-4.3L12 3.5Z"/><path d="m4 12 8 4 8-4M4 16.2l8 4 8-4"/></svg>`,
   shelf: `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 4h12v16.5l-6-3.8-6 3.8V4Z"/></svg>`,
   downloads: `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v10.5m0 0 4-4m-4 4-4-4M5 20h14"/></svg>`,
   telegram: `<svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true"><path d="M20.7 4.3 18 19.5c-.2 1-.8 1.2-1.6.8l-4.4-3.2-2.1 2c-.2.2-.4.4-.9.4l.3-4.4 8.1-7.3c.4-.3-.1-.5-.5-.2L6.8 13.9 2.5 12.5c-.9-.3-.9-.9.2-1.3l16.6-6.4c.8-.3 1.5.1 1.4 1.5Z"/></svg>`,
@@ -45,14 +48,17 @@ function headerHTML() {
           <a class="nav__link" href="index.html" data-nav="home">
             <span class="nav__icon">${ICONS.home}</span>Home
           </a>
-          <a class="nav__link" href="browse.html" data-nav="browse">
-            <span class="nav__icon">${ICONS.browse}</span>Browse
+          <a class="nav__link" href="series.html" data-nav="series">
+            <span class="nav__icon">${ICONS.series}</span>Series
+          </a>
+          <a class="nav__link" href="movies.html" data-nav="movies">
+            <span class="nav__icon">${ICONS.movies}</span>Movies
+          </a>
+          <a class="nav__link" href="collections.html" data-nav="collections">
+            <span class="nav__icon">${ICONS.collections}</span>Collections
           </a>
           <a class="nav__link" href="watchlist.html" data-nav="shelf">
-            <span class="nav__icon">${ICONS.shelf}</span>My Shelf <span class="nav__badge" data-shelf-count hidden>0</span>
-          </a>
-          <a class="nav__link" href="telegram-feed.html" data-nav="telegram">
-            <span class="nav__icon">${ICONS.downloads}</span>Downloads
+            <span class="nav__icon">${ICONS.shelf}</span>Shelf <span class="nav__badge" data-shelf-count hidden>0</span>
           </a>
         </nav>
         <div class="header__actions">
@@ -115,7 +121,9 @@ function footerHTML() {
           <h2 class="footer__title">Explore</h2>
           <ul class="footer__links">
             <li><a href="index.html">Home</a></li>
-            <li><a href="browse.html">Browse the shelves</a></li>
+            <li><a href="series.html">Anime series</a></li>
+            <li><a href="movies.html">Anime movies</a></li>
+            <li><a href="collections.html">Collections</a></li>
             <li><a href="watchlist.html">My Shelf</a></li>
             <li><a href="telegram-feed.html">Downloads</a></li>
             <li><button type="button" data-random>Surprise me</button></li>
@@ -144,15 +152,18 @@ function bottomNavHTML() {
       <a class="bottom-nav__link" href="index.html" data-nav="home">
         <span class="bottom-nav__icon">${ICONS.home}</span>Home
       </a>
-      <a class="bottom-nav__link" href="browse.html" data-nav="browse">
-        <span class="bottom-nav__icon">${ICONS.browse}</span>Browse
+      <a class="bottom-nav__link" href="series.html" data-nav="series">
+        <span class="bottom-nav__icon">${ICONS.series}</span>Series
+      </a>
+      <a class="bottom-nav__link" href="movies.html" data-nav="movies">
+        <span class="bottom-nav__icon">${ICONS.movies}</span>Movies
+      </a>
+      <a class="bottom-nav__link" href="collections.html" data-nav="collections">
+        <span class="bottom-nav__icon">${ICONS.collections}</span>Collections
       </a>
       <a class="bottom-nav__link" href="watchlist.html" data-nav="shelf">
-        <span class="bottom-nav__icon">${ICONS.shelf}</span>My Shelf
+        <span class="bottom-nav__icon">${ICONS.shelf}</span>Shelf
         <span class="bottom-nav__badge" data-shelf-count hidden>0</span>
-      </a>
-      <a class="bottom-nav__link" href="telegram-feed.html" data-nav="telegram">
-        <span class="bottom-nav__icon">${ICONS.downloads}</span>Downloads
       </a>
     </nav>
   `;

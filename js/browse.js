@@ -22,6 +22,10 @@ const SORT_MAP = {
 
 const VALID_SORTS = new Set(Object.keys(SORT_MAP));
 const currentYear = new Date().getFullYear();
+const lockedFormat = document.body.dataset.format || "";
+const pageFile = document.body.dataset.catalogPage || "browse.html";
+const catalogLabel = document.body.dataset.catalogLabel || "Browse";
+const defaultSort = document.body.dataset.defaultSort || "popularity";
 
 const els = {
   form: qs("#filters"),
@@ -47,13 +51,13 @@ const state = {
   genre: params.get("genre") || "",
   year: params.get("year") || "",
   season: params.get("season") || "",
-  format: params.get("format") || "",
+  format: lockedFormat || params.get("format") || "",
   status: params.get("status") || "",
   sort: VALID_SORTS.has(initialSort)
     ? initialSort
     : params.get("q")
       ? "search"
-      : "popularity",
+      : defaultSort,
   page: 1,
   total: null,
   hasNext: false,
@@ -61,7 +65,7 @@ const state = {
   pending: false,
 };
 
-if (state.sort === "search" && !state.q) state.sort = "popularity";
+if (state.sort === "search" && !state.q) state.sort = defaultSort;
 if (state.season && !state.year) state.year = String(currentYear);
 
 function populateYears() {
@@ -77,9 +81,9 @@ function syncControls() {
   els.q.value = state.q;
   els.genre.value = state.genre;
   els.year.value = state.year;
-  els.season.value = state.season;
-  els.format.value = state.format;
-  els.status.value = state.status;
+  if (els.season) els.season.value = state.season;
+  if (els.format) els.format.value = state.format;
+  if (els.status) els.status.value = state.status;
   els.sort.value = state.sort;
 }
 
@@ -87,9 +91,9 @@ function readControls() {
   state.q = els.q.value.trim();
   state.genre = els.genre.value;
   state.year = els.year.value;
-  state.season = els.season.value;
-  state.format = els.format.value;
-  state.status = els.status.value;
+  state.season = els.season ? els.season.value : "";
+  state.format = els.format ? els.format.value : lockedFormat;
+  state.status = els.status ? els.status.value : "";
   state.sort = els.sort.value;
 
   if (state.season && !state.year) {
@@ -97,8 +101,8 @@ function readControls() {
     els.year.value = state.year;
   }
   if (state.sort === "search" && !state.q) {
-    state.sort = "popularity";
-    els.sort.value = "popularity";
+    state.sort = defaultSort;
+    els.sort.value = defaultSort;
   }
 }
 
@@ -108,18 +112,18 @@ function syncUrl() {
   if (state.genre) query.set("genre", state.genre);
   if (state.year) query.set("year", state.year);
   if (state.season) query.set("season", state.season);
-  if (state.format) query.set("format", state.format);
+  if (state.format && !lockedFormat) query.set("format", state.format);
   if (state.status) query.set("status", state.status);
-  if (state.sort !== "popularity" && !(state.q && state.sort === "search")) {
+  if (state.sort !== defaultSort && !(state.q && state.sort === "search")) {
     query.set("sort", state.sort);
   }
 
   const suffix = query.toString();
-  const url = suffix ? `browse.html?${suffix}` : "browse.html";
+  const url = suffix ? `${pageFile}?${suffix}` : pageFile;
   window.history.replaceState(null, "", url);
   document.title = state.q
-    ? `Browse “${state.q}” — Anime Library`
-    : "Browse — Anime Library";
+    ? `${catalogLabel}: “${state.q}” — Anime Library`
+    : `${catalogLabel} — Anime Library`;
 }
 
 function renderChips() {
@@ -135,8 +139,10 @@ function renderChips() {
   if (state.genre) add("genre", `Genre: ${state.genre}`);
   if (state.year) add("year", `Year: ${state.year}`);
   if (state.season) add("season", `Season: ${state.season.charAt(0)}${state.season.slice(1).toLowerCase()}`);
-  if (state.format) add("format", `Format: ${els.format.selectedOptions[0]?.textContent || state.format}`);
-  if (state.status) add("status", `Status: ${els.status.selectedOptions[0]?.textContent || state.status}`);
+  if (state.format && !lockedFormat) {
+    add("format", `Format: ${els.format?.selectedOptions[0]?.textContent || state.format}`);
+  }
+  if (state.status) add("status", `Status: ${els.status?.selectedOptions[0]?.textContent || state.status}`);
 
   els.chips.innerHTML = chips.join("");
   els.chips.hidden = chips.length === 0;
@@ -147,7 +153,8 @@ function setCount(total) {
     els.count.textContent = "Loading the catalog…";
     return;
   }
-  els.count.innerHTML = `<strong>${total.toLocaleString()}</strong> ${
+  const totalLabel = total >= 5000 ? "5,000+" : total.toLocaleString();
+  els.count.innerHTML = `<strong>${totalLabel}</strong> ${
     total === 1 ? "title" : "titles"
   } found`;
 }
@@ -246,9 +253,9 @@ function resetFilters() {
   state.genre = "";
   state.year = "";
   state.season = "";
-  state.format = "";
+  state.format = lockedFormat;
   state.status = "";
-  state.sort = "popularity";
+  state.sort = defaultSort;
   state.page = 1;
   syncControls();
   syncUrl();
@@ -263,9 +270,11 @@ els.q.addEventListener("input", () => {
   debounceTimer = window.setTimeout(commit, 450);
 });
 
-[els.genre, els.year, els.season, els.format, els.status, els.sort].forEach((select) => {
-  select.addEventListener("change", commit);
-});
+[els.genre, els.year, els.season, els.format, els.status, els.sort]
+  .filter(Boolean)
+  .forEach((select) => {
+    select.addEventListener("change", commit);
+  });
 
 els.form.addEventListener("submit", (event) => event.preventDefault());
 els.form.addEventListener("reset", (event) => {
@@ -281,7 +290,7 @@ els.chips.addEventListener("click", (event) => {
   const key = button.dataset.clear;
   if (!(key in state)) return;
   state[key] = "";
-  if (key === "q" && state.sort === "search") state.sort = "popularity";
+  if (key === "q" && state.sort === "search") state.sort = defaultSort;
   syncControls();
   syncUrl();
   renderChips();

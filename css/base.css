@@ -1,4 +1,4 @@
-*,
+﻿*,
 *::before,
 *::after {
   box-sizing: border-box;
@@ -17,8 +17,8 @@ body {
   min-height: 100vh;
   background-color: var(--bg);
   background-image:
-    radial-gradient(1100px 560px at 72% -12%, rgba(77, 141, 255, 0.07), transparent 62%),
-    radial-gradient(900px 520px at -12% 18%, rgba(77, 141, 255, 0.035), transparent 58%);
+    radial-gradient(1100px 560px at 72% -12%, rgba(245, 196, 81, 0.07), transparent 62%),
+    radial-gradient(900px 520px at -12% 18%, rgba(245, 196, 81, 0.035), transparent 58%);
   background-attachment: fixed;
   color: var(--text);
   font-family: var(--font-body);
@@ -82,7 +82,7 @@ svg {
 }
 
 ::selection {
-  background: rgba(77, 141, 255, 0.32);
+  background: rgba(245, 196, 81, 0.32);
   color: #fff;
 }
 
@@ -139,7 +139,7 @@ main {
 /* Scrollbars */
 * {
   scrollbar-width: thin;
-  scrollbar-color: rgba(77, 141, 255, 0.28) transparent;
+  scrollbar-color: rgba(245, 196, 81, 0.28) transparent;
 }
 
 ::-webkit-scrollbar {
@@ -154,7 +154,7 @@ main {
 ::-webkit-scrollbar-thumb {
   border: 3px solid var(--bg);
   border-radius: 999px;
-  background: rgba(77, 141, 255, 0.28);
+  background: rgba(245, 196, 81, 0.28);
 }
 
 /* Scroll reveal */
@@ -190,3 +190,4 @@ main {
     transform: none;
   }
 }
+

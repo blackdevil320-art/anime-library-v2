@@ -226,6 +226,56 @@ export async function browseAnime(options = {}) {
   return data.Page;
 }
 
+export async function getCollectionPreviews(defs = []) {
+  if (!defs.length) return [];
+
+  const params = defs
+    .map(
+      (_, index) =>
+        `$genre${index}: [String], $format${index}: [MediaFormat], $sort${index}: [MediaSort]`
+    )
+    .join(", ");
+  const blocks = defs
+    .map(
+      (_, index) => `
+      c${index}: Page(page: 1, perPage: 4) {
+        media(
+          type: ANIME,
+          genre_in: $genre${index},
+          format_in: $format${index},
+          sort: $sort${index},
+          isAdult: false
+        ) { ...MediaCard }
+      }`
+    )
+    .join("\n");
+  const variables = {};
+  defs.forEach((def, index) => {
+    variables[`genre${index}`] = def.genre ? [def.genre] : undefined;
+    variables[`format${index}`] = def.format ? [def.format] : undefined;
+    variables[`sort${index}`] = [def.sort || "POPULARITY_DESC"];
+  });
+
+  const query = `
+    query Collections(${params}) {
+      ${blocks}
+    }
+    ${MEDIA_CARD}
+  `;
+
+  const data = await gql(query, variables, { ttl: 10 * 60 * 1000 });
+  return defs.map((def, index) => {
+    const media = data?.[`c${index}`]?.media || [];
+    return {
+      ...def,
+      media,
+      covers: media
+        .map((item) => item.coverImage?.extraLarge || item.coverImage?.large)
+        .filter(Boolean),
+    };
+  });
+}
+
 export async function getAnime(id) {
   const query = `
     query Anime($id: Int) {

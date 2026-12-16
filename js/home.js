@@ -1,4 +1,4 @@
-import { getHome } from "./api.js";
+import { browseAnime, getHome } from "./api.js";
 import { initShell } from "./shell.js";
 import { isOnShelf } from "./shelf.js";
 import {
@@ -177,7 +177,7 @@ function initHeroRotation() {
   start();
 }
 
-function renderShelves(data) {
+function renderShelves(data, latest = {}) {
   shelvesEl.innerHTML = "";
   const rows = [
     {
@@ -203,6 +203,18 @@ function renderShelves(data) {
       ],
     },
     {
+      title: "Latest Movies",
+      eyebrow: "Fresh films",
+      items: latest.movies || [],
+      viewAllHref: "movies.html?sort=newest",
+    },
+    {
+      title: "Latest Series",
+      eyebrow: "New episodes",
+      items: latest.series || [],
+      viewAllHref: "series.html?sort=newest",
+    },
+    {
       title: "Coming Soon",
       eyebrow: "Upcoming",
       items: data.upcoming,
@@ -221,10 +233,17 @@ async function load() {
   shelvesSkeleton();
 
   try {
-    const data = await getHome();
+    const [data, latestMovies, latestSeries] = await Promise.all([
+      getHome(),
+      browseAnime({ format: "MOVIE", sort: "START_DATE_DESC", perPage: 12 }).catch(() => null),
+      browseAnime({ format: "TV", sort: "START_DATE_DESC", perPage: 12 }).catch(() => null),
+    ]);
     heroEl.classList.remove("hero--loading");
     renderHero(data.trending.slice(0, 5));
-    renderShelves(data);
+    renderShelves(data, {
+      movies: latestMovies?.media || [],
+      series: latestSeries?.media || [],
+    });
   } catch (error) {
     heroEl.classList.remove("hero--loading");
     heroEl.innerHTML = "";
