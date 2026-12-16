@@ -28,7 +28,7 @@ jobs:
         shell: bash
         run: |
           mkdir -p _site
-          cp index.html browse.html anime.html watch.html watchlist.html telegram-feed.html _site/
+          cp ./*.html _site/
           cp -r css js assets _site/
           touch _site/.nojekyll
 
