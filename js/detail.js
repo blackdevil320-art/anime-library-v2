@@ -95,7 +95,22 @@ async function loadTelegramLibrary(media) {
   const mount = qs("#telegram-library");
   if (!mount) return;
   const base = botBase();
-  if (!base) return;
+  if (!base) {
+    mount.innerHTML = `
+      <section class="detail-section tg-library">
+        <div class="tg-library__head">
+          <div>
+            <p class="eyebrow">Telegram library</p>
+            <h2>Owner uploads</h2>
+          </div>
+        </div>
+        <p class="tg-library__note info-note">
+          Connect the Telegram bot once to stream episodes uploaded by the owner.
+        </p>
+        <a class="btn btn--ghost btn--sm" href="telegram-feed.html">Connect on Downloads</a>
+      </section>`;
+    return;
+  }
 
   mount.innerHTML = `
     <section class="detail-section tg-library">
@@ -166,6 +181,7 @@ async function loadTelegramLibrary(media) {
       })
       .join("");
 
+    const episodeCount = Number(show.episodeCount) || episodes.length;
     mount.innerHTML = `
       <section class="detail-section tg-library">
         <div class="tg-library__head">
@@ -173,7 +189,7 @@ async function loadTelegramLibrary(media) {
             <p class="eyebrow">Telegram library</p>
             <h2>Watch episodes</h2>
           </div>
-          <span class="chip chip--gold">${Number(show.episodeCount) || episodes.length} episodes</span>
+          <span class="chip chip--gold">${episodeCount} episode${episodeCount === 1 ? "" : "s"}</span>
         </div>
         <div class="tg-episodes">${episodeRows}</div>
         <p class="tg-library__note info-note">
@@ -181,6 +197,7 @@ async function loadTelegramLibrary(media) {
         </p>
       </section>`;
   } catch (error) {
+    console.warn(`Telegram library unavailable: ${error.message}`);
     mount.innerHTML = `
       <section class="detail-section tg-library">
         <div class="tg-library__head">
@@ -190,7 +207,7 @@ async function loadTelegramLibrary(media) {
           </div>
         </div>
         <p class="tg-library__note info-note">
-          Could not reach the Telegram bot at <code>${esc(base)}</code>. ${esc(error.message)}
+          The Telegram bot is not reachable right now. Open Downloads to reconnect.
         </p>
         <a class="btn btn--ghost btn--sm" href="telegram-feed.html">Open Downloads</a>
       </section>`;
