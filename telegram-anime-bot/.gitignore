@@ -10,3 +10,5 @@ site/
 .local-bot-url.txt
 cloudflared.out.log
 cloudflared.err.log
+serveo.out.log
+serveo.err.log

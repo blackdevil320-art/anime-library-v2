@@ -40,62 +40,161 @@ if (-not $token -and -not (Test-Path (Join-Path $here "data\settings.json"))) {
 $busy = Get-NetTCPConnection -State Listen -LocalPort 10000 -ErrorAction SilentlyContinue
 if ($busy) { Fail "Port 10000 is already in use. Stop the other bot process and try again." }
 
-# 3. Locate cloudflared.
+# 3. Locate cloudflared. If it is missing, the SSH fallback below is used.
 $cloudflared = Join-Path $here ".tools\cloudflared.exe"
-if (-not (Test-Path $cloudflared)) {
-  Fail "Missing .tools\cloudflared.exe. Download it with: curl.exe -L -o .tools\cloudflared.exe https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-windows-amd64.exe"
+
+function Test-PublicHost($name) {
+  try {
+    $doh = Invoke-RestMethod -Uri "https://cloudflare-dns.com/dns-query?name=$name&type=A" `
+      -Headers @{ accept = "application/dns-json" } -TimeoutSec 8
+    return ($doh.Status -eq 0 -and ($doh.Answer | Where-Object { $_.type -eq 1 }))
+  } catch {
+    return $false
+  }
 }
 
 $outLog = Join-Path $here "cloudflared.out.log"
 $errLog = Join-Path $here "cloudflared.err.log"
-Remove-Item $outLog, $errLog -Force -ErrorAction SilentlyContinue
-
-Write-Host "Starting Cloudflare tunnel..." -ForegroundColor Cyan
-# HTTP/2 over TCP is slower to start than QUIC but survives networks that
-# silently drop UDP. Override with TUNNEL_PROTOCOL=quic if you prefer.
-$tunnelProtocol = if ($env:TUNNEL_PROTOCOL) { $env:TUNNEL_PROTOCOL } else { "http2" }
-$tunnel = Start-Process -FilePath $cloudflared `
-  -ArgumentList @("tunnel", "--url", "http://127.0.0.1:10000", "--no-autoupdate", "--protocol", $tunnelProtocol) `
-  -RedirectStandardOutput $outLog -RedirectStandardError $errLog `
-  -WindowStyle Hidden -PassThru
-
+$tunnel = $null
 $url = $null
 try {
-  for ($i = 0; $i -lt 90; $i++) {
-    Start-Sleep -Milliseconds 500
-    if ($tunnel.HasExited) {
-      $detail = ""
-      if (Test-Path $errLog) { $detail = (Get-Content $errLog -Raw -ErrorAction SilentlyContinue).Trim() }
-      Fail "cloudflared stopped before the tunnel was ready.`n$detail"
+  # 3a. Try a Cloudflare quick tunnel first.
+  if (Test-Path $cloudflared) {
+    Remove-Item $outLog, $errLog -Force -ErrorAction SilentlyContinue
+    Write-Host "Starting Cloudflare tunnel..." -ForegroundColor Cyan
+    # HTTP/2 over TCP is slower to start than QUIC but survives networks that
+    # silently drop UDP. Override with TUNNEL_PROTOCOL=quic if you prefer.
+    $tunnelProtocol = if ($env:TUNNEL_PROTOCOL) { $env:TUNNEL_PROTOCOL } else { "http2" }
+    $tunnel = Start-Process -FilePath $cloudflared `
+      -ArgumentList @("tunnel", "--url", "http://127.0.0.1:10000", "--no-autoupdate", "--protocol", $tunnelProtocol) `
+      -RedirectStandardOutput $outLog -RedirectStandardError $errLog `
+      -WindowStyle Hidden -PassThru
+
+    for ($i = 0; $i -lt 90; $i++) {
+      Start-Sleep -Milliseconds 500
+      if ($tunnel.HasExited) { break }
+      foreach ($log in @($outLog, $errLog)) {
+        if (-not (Test-Path $log)) { continue }
+        $text = Get-Content $log -Raw -ErrorAction SilentlyContinue
+        if (-not $text) { continue }
+        $match = [regex]::Match($text, 'https://[a-z0-9-]+\.trycloudflare\.com')
+        if ($match.Success) { $url = $match.Value; break }
+      }
+      if ($url) { break }
     }
-    foreach ($log in @($outLog, $errLog)) {
-      if (-not (Test-Path $log)) { continue }
-      $text = Get-Content $log -Raw -ErrorAction SilentlyContinue
-      if (-not $text) { continue }
-      $match = [regex]::Match($text, 'https://[a-z0-9-]+\.trycloudflare\.com')
-      if ($match.Success) { $url = $match.Value; break }
+
+    if ($url) {
+      $resolved = $false
+      for ($i = 0; $i -lt 12; $i++) {
+        if (Test-PublicHost ([uri]$url).Host) { $resolved = $true; break }
+        Start-Sleep -Seconds 1
+      }
+      if (-not $resolved) {
+        Write-Host "Cloudflare tunnel URL did not resolve publicly; trying SSH fallback..." -ForegroundColor Yellow
+        $url = $null
+      }
     }
-    if ($url) { break }
+
+    if (-not $url) {
+      $reason = ""
+      if (Test-Path $errLog) {
+        $reason = (Get-Content $errLog -ErrorAction SilentlyContinue |
+          Where-Object { $_ -match 'failed|error' } |
+          Select-Object -Last 1)
+      }
+      if ($reason) { Write-Host "  $reason" -ForegroundColor DarkGray }
+      if ($tunnel -and -not $tunnel.HasExited) {
+        Stop-Process -Id $tunnel.Id -Force -ErrorAction SilentlyContinue
+      }
+      $tunnel = $null
+    }
+  } else {
+    Write-Host "cloudflared not found; skipping to SSH fallback..." -ForegroundColor DarkGray
   }
 
-  if (-not $url) { Fail "Tunnel did not return a URL within 45 seconds. Check cloudflared.err.log." }
+  # 3b. Fall back to a free serveo.net SSH tunnel when Cloudflare is rate-limited.
+  $sshExe = (Get-Command ssh.exe -ErrorAction SilentlyContinue).Source
+  if (-not $url -and $sshExe) {
+    $outLog = Join-Path $here "serveo.out.log"
+    $errLog = Join-Path $here "serveo.err.log"
+    Remove-Item $outLog, $errLog -Force -ErrorAction SilentlyContinue
+    Write-Host "Starting SSH fallback tunnel (serveo.net)..." -ForegroundColor Cyan
+    $tunnel = Start-Process -FilePath $sshExe `
+      -ArgumentList @(
+        "-o", "StrictHostKeyChecking=no",
+        "-o", "UserKnownHostsFile=NUL",
+        "-o", "ServerAliveInterval=30",
+        "-o", "ConnectTimeout=15",
+        "-R", "80:localhost:10000",
+        "serveo.net"
+      ) `
+      -RedirectStandardOutput $outLog -RedirectStandardError $errLog `
+      -WindowStyle Hidden -PassThru
+
+    for ($i = 0; $i -lt 60; $i++) {
+      Start-Sleep -Milliseconds 500
+      if ($tunnel.HasExited) { break }
+      foreach ($log in @($outLog, $errLog)) {
+        if (-not (Test-Path $log)) { continue }
+        $text = Get-Content $log -Raw -ErrorAction SilentlyContinue
+        if (-not $text) { continue }
+        $match = [regex]::Match($text, 'https://[a-z0-9-]+\.(?:serveousercontent\.com|serveo\.net)')
+        if ($match.Success) { $url = $match.Value; break }
+      }
+      if ($url) { break }
+    }
+
+    if ($url) {
+      $resolved = $false
+      for ($i = 0; $i -lt 10; $i++) {
+        if (Test-PublicHost ([uri]$url).Host) { $resolved = $true; break }
+        Start-Sleep -Seconds 1
+      }
+      if (-not $resolved) {
+        Write-Host "SSH fallback URL did not resolve publicly." -ForegroundColor Yellow
+        $url = $null
+      }
+    }
+
+    if (-not $url) {
+      Write-Host "SSH fallback tunnel did not become ready." -ForegroundColor Yellow
+      if ($tunnel -and -not $tunnel.HasExited) {
+        Stop-Process -Id $tunnel.Id -Force -ErrorAction SilentlyContinue
+      }
+      $tunnel = $null
+    }
+  }
+
+  if (-not $url) {
+    $url = "http://127.0.0.1:10000"
+    Write-Host "No public tunnel is available right now. Running in local-only mode." -ForegroundColor Yellow
+  } else {
+    Write-Host "Tunnel ready: $url" -ForegroundColor Green
+  }
 
   $env:PUBLIC_BASE_URL = $url
-  $feed = "https://blackdevil320-art.github.io/anime-library-v2/telegram-feed.html?bot=" + [uri]::EscapeDataString($url)
+  $feedPage = if ($url -like "http://127.0.0.1*") {
+    "http://127.0.0.1:4173/telegram-feed.html"
+  } else {
+    "https://blackdevil320-art.github.io/anime-library-v2/telegram-feed.html"
+  }
+  $feed = "${feedPage}?bot=" + [uri]::EscapeDataString($url)
   $localFeed = "http://127.0.0.1:4173/telegram-feed.html?bot=" + [uri]::EscapeDataString($url)
   $adminUrl = "$url/admin"
 
   Set-Content -Path (Join-Path $here ".local-bot-url.txt") -Value $url -NoNewline
 
-  # Some home/office DNS filters reject the quick-tunnel hostname even though it
-  # resolves on public DNS. Warn instead of leaving a confusing dead link.
-  try {
-    Resolve-DnsName -Name ([uri]$url).Host -Type A -ErrorAction Stop | Out-Null
-  } catch {
-    Write-Host ""
-    Write-Host "Note: this PC's DNS could not resolve the tunnel hostname." -ForegroundColor Yellow
-    Write-Host "Public visitors are unaffected. To open it from this PC, set DNS to" -ForegroundColor Yellow
-    Write-Host "1.1.1.1 (or enable secure DNS in the browser), or use the local Admin URL." -ForegroundColor Yellow
+  # Some home/office DNS filters reject tunnel hostnames even though they
+  # resolve on public DNS. Warn instead of leaving a confusing dead link.
+  if ($url -notlike "http://127.0.0.1*") {
+    try {
+      Resolve-DnsName -Name ([uri]$url).Host -Type A -ErrorAction Stop | Out-Null
+    } catch {
+      Write-Host ""
+      Write-Host "Note: this PC's DNS could not resolve the tunnel hostname." -ForegroundColor Yellow
+      Write-Host "Public visitors are unaffected. To open it from this PC, set DNS to" -ForegroundColor Yellow
+      Write-Host "1.1.1.1 (or enable secure DNS in the browser), or use the local Admin URL." -ForegroundColor Yellow
+    }
   }
 
   # 4. Prefer the local Bot API server when API ID/hash are saved. It raises
