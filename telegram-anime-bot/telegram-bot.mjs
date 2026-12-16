@@ -481,13 +481,28 @@ function helpText() {
     `/add Title | genres | year | synopsis - add a title\n` +
     `/add_post ... - alias of /add\n` +
     `/list - list titles\n` +
-    `/episodes Title - episodes and watch links\n` +
+    `/episodes Title - episodes, schedule and watch links\n` +
     `/upload <slug> - set an episode upload target\n` +
-    `/done - clear the upload target\n` +
-    `/search query - search library + downloads\n` +
+    `/done, /cancel - clear upload mode or a pending action\n` +
+    `/search query - search titles, genres, years and downloads\n` +
     `/downloads - latest public downloads\n` +
     `/stats - library and download counts\n` +
-    `/id - show Telegram IDs\n\n` +
+    `/id - show Telegram IDs\n` +
+    `/ping - Telegram API latency and uptime\n\n` +
+    `Manage:\n` +
+    `/categories - list genres; /categories <genre>; /categories <slug> | G1, G2\n` +
+    `/schedule - airing list; /schedule <slug> | Mon | 20:30; /schedule <slug> clear\n` +
+    `/edit - rename titles, years, synopsis or download groups\n` +
+    `/edit_m - manage custom welcome buttons\n` +
+    `/change_poster <slug> - set a custom poster photo\n` +
+    `/del - delete a title, episode or download (two-step confirm)\n` +
+    `/upload_settings - upload options; /upload_settings autopublish on|off\n\n` +
+    `Channels:\n` +
+    `/add_channel @channel - register a channel (bot must be admin)\n` +
+    `/list_channels - list registered channels\n` +
+    `/remove_channel @channel | id | all\n` +
+    `/channel_publish <slug> [episode] - post watch/download buttons\n` +
+    `/get_link_batch [slug] [count] - export links; /get_link_batch downloads [count]\n\n` +
     `Downloads (stored on the bot):\n` +
     `${STORE_CAPTION} Title | 1080p | Japanese\n\n` +
     `Episode library (streamed from Telegram):\n` +
@@ -598,7 +613,7 @@ function welcomeCaption(isOwnerChat) {
     footer;
 }
 
-function welcomeKeyboard(isOwnerChat) {
+function welcomeKeyboard(isOwnerChat, customButtons = []) {
   const rows = [
     [
       { text: "🌐 Anime Library", url: `${SITE_BASE}/` },
@@ -610,6 +625,11 @@ function welcomeKeyboard(isOwnerChat) {
       { text: "🔥 Collections", url: `${SITE_BASE}/collections.html` },
     ],
   ];
+  for (const button of Array.isArray(customButtons) ? customButtons.slice(0, 8) : []) {
+    if (button?.label && /^https?:\/\//i.test(String(button.url || ""))) {
+      rows.push([{ text: String(button.label), url: String(button.url) }]);
+    }
+  }
   if (isOwnerChat) {
     rows.push([{ text: "🛠 Admin dashboard", url: `${PUBLIC_BASE_URL}/admin` }]);
   }
@@ -619,7 +639,8 @@ function welcomeKeyboard(isOwnerChat) {
 let welcomePhotoCache = null;
 async function sendWelcome(chatId, { owner = false } = {}) {
   const caption = welcomeCaption(owner);
-  const reply_markup = welcomeKeyboard(owner);
+  const config = await readBotConfig();
+  const reply_markup = welcomeKeyboard(owner, config.customButtons);
   try {
     if (!welcomePhotoCache) welcomePhotoCache = await readFile(WELCOME_IMAGE_PATH);
     const form = new FormData();
@@ -764,6 +785,64 @@ function withLibraryLock(task) {
   return result;
 }
 
+/* ---------------- Bot config: custom buttons, channels, upload settings ---------------- */
+const BOT_CONFIG_PATH = path.resolve(
+  process.env.BOT_CONFIG_PATH || path.join(path.dirname(SETTINGS_PATH), "bot-config.json")
+);
+
+function emptyBotConfig() {
+  return { customButtons: [], channels: [], autoPublish: false };
+}
+
+async function readBotConfig() {
+  try {
+    const parsed = JSON.parse(await readFile(BOT_CONFIG_PATH, "utf8"));
+    return {
+      customButtons: Array.isArray(parsed?.customButtons)
+        ? parsed.customButtons
+            .filter((item) => item && typeof item.label === "string" && /^https?:\/\//i.test(String(item.url || "")))
+            .map((item) => ({ label: String(item.label).trim().slice(0, 40), url: String(item.url).trim() }))
+            .filter((item) => item.label)
+            .slice(0, 8)
+        : [],
+      channels: Array.isArray(parsed?.channels)
+        ? parsed.channels
+            .filter((item) => item && item.id !== undefined && item.id !== null)
+            .map((item) => ({
+              id: typeof item.id === "number" ? item.id : String(item.id),
+              title: String(item.title || item.username || item.id),
+              username: String(item.username || "").replace(/^@/, ""),
+              addedAt: String(item.addedAt || ""),
+            }))
+        : [],
+      autoPublish: Boolean(parsed?.autoPublish),
+    };
+  } catch {
+    return emptyBotConfig();
+  }
+}
+
+async function writeBotConfig(data) {
+  await mkdir(path.dirname(BOT_CONFIG_PATH), { recursive: true });
+  await writeFileAtomic(BOT_CONFIG_PATH, JSON.stringify(data, null, 2));
+}
+
+let configQueue = Promise.resolve();
+function withConfigLock(task) {
+  const result = configQueue.then(task, task);
+  configQueue = result.catch(() => {});
+  return result;
+}
+
+async function updateBotConfig(mutator) {
+  return withConfigLock(async () => {
+    const config = await readBotConfig();
+    const result = await mutator(config);
+    await writeBotConfig(config);
+    return result;
+  });
+}
+
 function libraryPublic(library) {
   const shows = Object.values(library.shows || {}).map((show) => {
     const media = library.episodes?.[show.slug] || {};
@@ -790,6 +869,10 @@ function libraryPublic(library) {
       genres: Array.isArray(show.genres) ? show.genres : [],
       year: Number(show.year || 0),
       synopsis: String(show.synopsis || ""),
+      schedule: show.schedule?.day ? { day: show.schedule.day, time: show.schedule.time || "" } : null,
+      posterUrl: show.poster?.fileId
+        ? `${PUBLIC_BASE_URL}/poster/${encodeURIComponent(show.slug)}?v=${encodeURIComponent(show.poster.updatedAt || "1")}`
+        : "",
       episodeCount: episodes.length,
       updatedAt: show.updatedAt || show.createdAt || "",
       episodes,
@@ -898,7 +981,7 @@ function normalizeSearch(value) {
 
 function searchableShow(show) {
   return normalizeSearch(
-    `${show.title || ""} ${Array.isArray(show.genres) ? show.genres.join(" ") : ""} ${show.year || ""} ${show.slug || ""}`
+    `${show.title || ""} ${Array.isArray(show.genres) ? show.genres.join(" ") : ""} ${show.year || ""} ${show.slug || ""} ${show.synopsis || ""}`
   );
 }
 
@@ -931,12 +1014,17 @@ async function searchLibrary(chatId, query) {
     return;
   }
 
-  const normalized = normalizeSearch(term);
+  const tokens = searchTokens(term);
   const [library, list] = await Promise.all([readLibrary(), readMetadata()]);
   const shows = Object.values(library.shows || {});
-  const showMatches = shows.filter((show) => searchableShow(show).includes(normalized)).slice(0, 6);
+  const showMatches = shows.filter((show) => matchesTokens(searchableShow(show), tokens)).slice(0, 6);
   const groups = groupItems(list)
-    .filter((group) => normalizeSearch(`${group.title} ${group.key}`).includes(normalized))
+    .filter((group) =>
+      matchesTokens(
+        `${group.title} ${group.key} ${group.variants.map((item) => `${item.quality || ""} ${item.audio || ""}`).join(" ")}`,
+        tokens
+      )
+    )
     .slice(0, 6);
 
   const lines = [];
@@ -972,9 +1060,9 @@ async function listShowEpisodes(chatId, query) {
     return;
   }
 
-  const normalized = normalizeSearch(term);
+  const tokens = searchTokens(term);
   const library = await readLibrary();
-  const matches = Object.values(library.shows || {}).filter((show) => searchableShow(show).includes(normalized));
+  const matches = Object.values(library.shows || {}).filter((show) => matchesTokens(searchableShow(show), tokens));
   if (!matches.length) {
     await sendMessage(chatId, `No title matches "${term}". Use /list to see titles.`);
     return;
@@ -995,6 +1083,7 @@ async function listShowEpisodes(chatId, query) {
   }
 
   const lines = [`${show.title} (${show.year || "-"}) - ${episodes.length} episode${episodes.length === 1 ? "" : "s"}`];
+  if (show.schedule?.day) lines.push(`Schedule: ${show.schedule.day} ${show.schedule.time || ""}`.trim());
   for (const number of episodes.slice(0, 25)) {
     const qualities = Object.keys(library.episodes?.[show.slug]?.[String(number)] || {})
       .sort((a, b) => qualityRank(b) - qualityRank(a));
@@ -1054,6 +1143,1172 @@ async function showStats(chatId) {
 async function showTelegramIds(chatId, message) {
   const userId = message?.from?.id ?? "-";
   await sendMessage(chatId, `Chat ID: ${chatId}\nYour user ID: ${userId}\nOwner ID: ${OWNER_ID}`);
+}
+
+/* ---------------- Library manager commands ---------------- */
+
+const pendingPosterPrompt = new Map();
+const pendingDeletes = new Map();
+const PENDING_POSTER_MS = 15 * 60 * 1000;
+const PENDING_DELETE_MS = 5 * 60 * 1000;
+const DAY_NAMES = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+const DAY_ALIASES = new Map([
+  ["mon", "Mon"], ["monday", "Mon"],
+  ["tue", "Tue"], ["tues", "Tue"], ["tuesday", "Tue"],
+  ["wed", "Wed"], ["wednesday", "Wed"],
+  ["thu", "Thu"], ["thur", "Thu"], ["thurs", "Thu"], ["thursday", "Thu"],
+  ["fri", "Fri"], ["friday", "Fri"],
+  ["sat", "Sat"], ["saturday", "Sat"],
+  ["sun", "Sun"], ["sunday", "Sun"],
+]);
+
+function searchTokens(term) {
+  return normalizeSearch(term).split(/\s+/).filter(Boolean);
+}
+
+function matchesTokens(text, tokens) {
+  if (!tokens.length) return true;
+  const haystack = normalizeSearch(text);
+  return tokens.every((token) => haystack.includes(token));
+}
+
+function normalizeKey(value) {
+  return normalizeSearch(value).replace(/\s+/g, " ");
+}
+
+function findShowByQuery(library, query) {
+  const slug = String(query || "").trim().toLowerCase();
+  if (!slug) return null;
+  if (library.shows?.[slug]) return library.shows[slug];
+  const tokens = searchTokens(query);
+  if (!tokens.length) return null;
+  const matches = Object.values(library.shows || {}).filter((show) => matchesTokens(searchableShow(show), tokens));
+  return matches.length === 1 ? matches[0] : null;
+}
+
+function normalizeDayName(value) {
+  const key = String(value || "").trim().toLowerCase().replace(/\.$/, "");
+  return DAY_ALIASES.get(key) || "";
+}
+
+function normalizeClockTime(value) {
+  const match = /^(\d{1,2}):(\d{2})$/.exec(String(value || "").trim());
+  if (!match) return "";
+  const hour = Number(match[1]);
+  const minute = Number(match[2]);
+  if (!Number.isInteger(hour) || !Number.isInteger(minute) || hour < 0 || hour > 23 || minute < 0 || minute > 59) return "";
+  return `${String(hour).padStart(2, "0")}:${String(minute).padStart(2, "0")}`;
+}
+
+function normalizeGenres(rawGenres) {
+  const seen = new Set();
+  const result = [];
+  for (const piece of String(rawGenres || "").split(",")) {
+    const name = piece.replace(/\s+/g, " ").trim().slice(0, 30);
+    if (!name) continue;
+    const key = name.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    result.push(name);
+    if (result.length >= 8) break;
+  }
+  return result;
+}
+
+async function showPing(chatId) {
+  const started = Date.now();
+  let apiMs = null;
+  let errorText = "";
+  try {
+    await tgApi("getMe", {});
+    apiMs = Date.now() - started;
+  } catch (error) {
+    errorText = error.message;
+  }
+  const localApi = TELEGRAM_API_ROOT !== "https://api.telegram.org";
+  const lines = [
+    "Pong",
+    apiMs !== null
+      ? `Telegram API: ${apiMs} ms (${localApi ? "local Bot API" : "cloud Bot API"})`
+      : `Telegram API: error - ${errorText}`,
+    `Mode: ${BOT_MODE} · Uptime: ${formatDuration(process.uptime())}`,
+    `Max upload: ${formatBytes(MAX_FILE_BYTES)}`,
+  ];
+  await sendMessage(chatId, lines.join("\n"));
+}
+
+async function manageCategories(chatId, arg) {
+  const raw = String(arg || "").trim();
+  const library = await readLibrary();
+
+  if (raw.includes("|")) {
+    const at = raw.indexOf("|");
+    const slug = raw.slice(0, at).trim().toLowerCase();
+    const genres = normalizeGenres(raw.slice(at + 1));
+    if (!library.shows?.[slug]) {
+      await sendMessage(chatId, `No title with slug "${slug}". Use /list to see slugs.`);
+      return;
+    }
+    if (!genres.length) {
+      await sendMessage(chatId, "Add at least one genre: /categories <slug> | Action, Adventure");
+      return;
+    }
+    const result = await withLibraryLock(async () => {
+      const fresh = await readLibrary();
+      const target = fresh.shows?.[slug];
+      if (!target) return null;
+      target.genres = genres;
+      target.updatedAt = new Date().toISOString();
+      await writeLibrary(fresh);
+      return target;
+    });
+    if (!result) {
+      await sendMessage(chatId, `No title with slug "${slug}".`);
+      return;
+    }
+    await regenerateBotSite();
+    await sendMessage(chatId, `Genres for "${result.title}": ${result.genres.join(", ")}`);
+    return;
+  }
+
+  if (!raw) {
+    const counts = new Map();
+    for (const show of Object.values(library.shows || {})) {
+      for (const genre of Array.isArray(show.genres) ? show.genres : []) {
+        const label = String(genre || "").trim();
+        if (!label) continue;
+        const lower = label.toLowerCase();
+        if (!counts.has(lower)) counts.set(lower, { label, count: 0 });
+        counts.get(lower).count += 1;
+      }
+    }
+    if (!counts.size) {
+      await sendMessage(chatId, "No genres yet. Add a title with /add, then set genres with /categories <slug> | Genre1, Genre2");
+      return;
+    }
+    const sorted = [...counts.values()].sort((a, b) => b.count - a.count || a.label.localeCompare(b.label));
+    const lines = [
+      "Genres / tags:",
+      ...sorted.map((item) => `• ${item.label} — ${item.count} title${item.count === 1 ? "" : "s"}`),
+      "",
+      "List titles: /categories <genre>",
+      "Set genres: /categories <slug> | Genre1, Genre2",
+    ];
+    await sendMessage(chatId, lines.join("\n").slice(0, 3900));
+    return;
+  }
+
+  const tokens = searchTokens(raw);
+  const genreMatches = Object.values(library.shows || {}).filter((show) =>
+    (Array.isArray(show.genres) ? show.genres : []).some((genre) => {
+      const normalized = normalizeSearch(genre);
+      return normalized === normalizeSearch(raw) || matchesTokens(genre, tokens);
+    })
+  );
+  if (genreMatches.length) {
+    const lines = [`Titles tagged "${raw}":`];
+    for (const show of genreMatches.slice(0, 20)) {
+      lines.push(`• ${show.title} (${show.year || "-"}) — /episodes ${show.slug}`);
+    }
+    if (genreMatches.length > 20) lines.push(`…and ${genreMatches.length - 20} more.`);
+    await sendMessage(chatId, lines.join("\n").slice(0, 3900));
+    return;
+  }
+
+  const show = library.shows?.[raw.toLowerCase()];
+  if (show) {
+    await sendMessage(
+      chatId,
+      `${show.title} — genres: ${(Array.isArray(show.genres) ? show.genres : []).join(", ") || "none"}\n` +
+        `Change: /categories ${show.slug} | Genre1, Genre2`
+    );
+    return;
+  }
+  await sendMessage(chatId, `No genre or title matched "${raw}".\nSee all genres with /categories.\nSet genres: /categories <slug> | Genre1, Genre2`);
+}
+
+async function manageSchedule(chatId, arg) {
+  const raw = String(arg || "").trim();
+  const library = await readLibrary();
+
+  if (!raw) {
+    const scheduled = Object.values(library.shows || {})
+      .filter((show) => show.schedule?.day)
+      .sort((a, b) =>
+        DAY_NAMES.indexOf(a.schedule.day) - DAY_NAMES.indexOf(b.schedule.day) ||
+        String(a.schedule.time || "").localeCompare(String(b.schedule.time || ""))
+      );
+    if (!scheduled.length) {
+      await sendMessage(
+        chatId,
+        "No airing schedule set yet.\nSet one with: /schedule <slug> | <Day> | <HH:MM>\nExample: /schedule one-punch-man | Sat | 20:30"
+      );
+      return;
+    }
+    const lines = ["Airing schedule"];
+    let currentDay = "";
+    for (const show of scheduled) {
+      if (show.schedule.day !== currentDay) {
+        currentDay = show.schedule.day;
+        lines.push("", currentDay);
+      }
+      lines.push(`• ${show.schedule.time || "--:--"} — ${show.title} (/episodes ${show.slug})`);
+    }
+    const unscheduled = Object.values(library.shows || {}).length - scheduled.length;
+    if (unscheduled > 0) lines.push("", `${unscheduled} title${unscheduled === 1 ? "" : "s"} without a schedule.`);
+    lines.push("Set: /schedule <slug> | <Day> | <HH:MM> · Clear: /schedule <slug> clear");
+    await sendMessage(chatId, lines.join("\n").slice(0, 3900));
+    return;
+  }
+
+  if (raw.includes("|")) {
+    const parts = raw.split("|").map((part) => part.trim());
+    if (parts.length !== 3) {
+      await sendMessage(chatId, "Usage: /schedule <slug> | <Day> | <HH:MM>\nExample: /schedule one-punch-man | Sat | 20:30");
+      return;
+    }
+    const slug = parts[0].toLowerCase();
+    if (!library.shows?.[slug]) {
+      await sendMessage(chatId, `No title with slug "${parts[0]}". Use /list to see slugs.`);
+      return;
+    }
+    const day = normalizeDayName(parts[1]);
+    const time = normalizeClockTime(parts[2]);
+    if (!day || !time) {
+      await sendMessage(chatId, `Use a day (Mon..Sun) and 24-hour time HH:MM.\nExample: /schedule ${slug} | Sat | 20:30`);
+      return;
+    }
+    const result = await withLibraryLock(async () => {
+      const fresh = await readLibrary();
+      const target = fresh.shows?.[slug];
+      if (!target) return null;
+      target.schedule = { day, time };
+      target.updatedAt = new Date().toISOString();
+      await writeLibrary(fresh);
+      return target;
+    });
+    if (!result) {
+      await sendMessage(chatId, `No title with slug "${slug}".`);
+      return;
+    }
+    await regenerateBotSite();
+    await sendMessage(chatId, `Schedule set for "${result.title}": ${day} ${time}`);
+    return;
+  }
+
+  const clearMatch = /^([a-z0-9-]+)\s+clear$/i.exec(raw);
+  if (clearMatch) {
+    const slug = clearMatch[1].toLowerCase();
+    const result = await withLibraryLock(async () => {
+      const fresh = await readLibrary();
+      const target = fresh.shows?.[slug];
+      if (!target) return null;
+      delete target.schedule;
+      target.updatedAt = new Date().toISOString();
+      await writeLibrary(fresh);
+      return target;
+    });
+    if (!result) {
+      await sendMessage(chatId, `No title with slug "${slug}".`);
+      return;
+    }
+    await regenerateBotSite();
+    await sendMessage(chatId, `Schedule cleared for "${result.title}".`);
+    return;
+  }
+
+  const slug = raw.toLowerCase();
+  const show = library.shows?.[slug];
+  if (!show) {
+    await sendMessage(chatId, `No title with slug "${raw}". Use /list to see slugs.`);
+    return;
+  }
+  await sendMessage(
+    chatId,
+    show.schedule?.day
+      ? `${show.title} airs ${show.schedule.day} at ${show.schedule.time || "--:--"}.\nClear: /schedule ${show.slug} clear`
+      : `${show.title} has no schedule yet.\nSet: /schedule ${show.slug} | <Day> | <HH:MM>`
+  );
+}
+
+async function manageCustomButtons(chatId, arg) {
+  const raw = String(arg || "").trim();
+  const config = await readBotConfig();
+  if (!raw) {
+    const lines = ["Welcome card custom buttons"];
+    if (config.customButtons.length) {
+      config.customButtons.forEach((button, index) => lines.push(`${index + 1}. ${button.label} — ${button.url}`));
+    } else {
+      lines.push("(none yet)");
+    }
+    lines.push("", "Add: /edit_m add Label | https://example.com", "Remove: /edit_m remove Label", "Clear all: /edit_m clear");
+    await sendMessage(chatId, lines.join("\n").slice(0, 3900));
+    return;
+  }
+
+  const addMatch = /^add\s+([\s\S]+?)\s*\|\s*(\S+)$/i.exec(raw);
+  if (addMatch) {
+    const label = addMatch[1].replace(/\s+/g, " ").trim().slice(0, 40);
+    const url = addMatch[2].trim();
+    let parsed = null;
+    try {
+      parsed = new URL(url);
+    } catch {
+      parsed = null;
+    }
+    if (!label) {
+      await sendMessage(chatId, "Add a button label: /edit_m add Label | https://example.com");
+      return;
+    }
+    if (!parsed || !/^https?:$/.test(parsed.protocol)) {
+      await sendMessage(chatId, "Button URL must start with http:// or https://");
+      return;
+    }
+    const result = await updateBotConfig((cfg) => {
+      const existing = cfg.customButtons.find((button) => button.label.toLowerCase() === label.toLowerCase());
+      if (existing) {
+        existing.label = label;
+        existing.url = url;
+        return { updated: true };
+      }
+      if (cfg.customButtons.length >= 8) return { full: true };
+      cfg.customButtons.push({ label, url });
+      return { updated: false };
+    });
+    if (result.full) {
+      await sendMessage(chatId, "Maximum 8 custom buttons. Remove one first.");
+      return;
+    }
+    await sendMessage(chatId, `${result.updated ? "Updated" : "Added"} button "${label}".\nIt appears on /start and /help welcome cards.`);
+    return;
+  }
+
+  const removeMatch = /^(?:remove|del|delete)\s+([\s\S]+)$/i.exec(raw);
+  if (removeMatch) {
+    const label = removeMatch[1].replace(/\s+/g, " ").trim();
+    const removed = await updateBotConfig((cfg) => {
+      const index = cfg.customButtons.findIndex((button) => button.label.toLowerCase() === label.toLowerCase());
+      if (index < 0) return false;
+      cfg.customButtons.splice(index, 1);
+      return true;
+    });
+    await sendMessage(chatId, removed ? `Removed button "${label}".` : `No custom button named "${label}". Use /edit_m to list.`);
+    return;
+  }
+
+  if (/^clear$/i.test(raw)) {
+    await updateBotConfig((cfg) => {
+      cfg.customButtons = [];
+    });
+    await sendMessage(chatId, "Cleared all custom welcome buttons.");
+    return;
+  }
+
+  await sendMessage(
+    chatId,
+    "Usage:\n/edit_m\n/edit_m add Label | https://example.com\n/edit_m remove Label\n/edit_m clear"
+  );
+}
+
+async function manageEdit(chatId, arg) {
+  const raw = String(arg || "").trim();
+  const [library, list] = await Promise.all([readLibrary(), readMetadata()]);
+
+  if (!raw) {
+    const shows = Object.values(library.shows || {});
+    const groups = groupItems(list);
+    const lines = [
+      "Edit library",
+      "/edit title <slug> | New title",
+      "/edit year <slug> | 2024",
+      "/edit synopsis <slug> | New synopsis",
+      "/edit group <current group> | New group title",
+      "",
+      "Titles:",
+    ];
+    if (shows.length) {
+      for (const show of shows.slice(0, 20)) lines.push(`• ${show.slug} — ${show.title} (${show.year || "-"})`);
+      if (shows.length > 20) lines.push(`…and ${shows.length - 20} more.`);
+    } else {
+      lines.push("(none)");
+    }
+    lines.push("", "Download groups:");
+    if (groups.length) {
+      for (const group of groups.slice(0, 15)) {
+        lines.push(`• ${group.title} — ${group.variants.length} file${group.variants.length === 1 ? "" : "s"} (key: ${group.key})`);
+      }
+      if (groups.length > 15) lines.push(`…and ${groups.length - 15} more.`);
+    } else {
+      lines.push("(none)");
+    }
+    await sendMessage(chatId, lines.join("\n").slice(0, 3900));
+    return;
+  }
+
+  const titleMatch = /^title\s+([a-z0-9-]+)\s*\|\s*([\s\S]+)$/i.exec(raw);
+  if (titleMatch) {
+    const slug = titleMatch[1].toLowerCase();
+    const newTitle = titleMatch[2].replace(/\s+/g, " ").trim().slice(0, 80);
+    if (!newTitle) {
+      await sendMessage(chatId, "New title cannot be empty.");
+      return;
+    }
+    const result = await withLibraryLock(async () => {
+      const fresh = await readLibrary();
+      const target = fresh.shows?.[slug];
+      if (!target) return null;
+      target.title = newTitle;
+      target.updatedAt = new Date().toISOString();
+      await writeLibrary(fresh);
+      return target;
+    });
+    if (!result) {
+      await sendMessage(chatId, `No title with slug "${slug}". Use /edit to list titles.`);
+      return;
+    }
+    await regenerateBotSite();
+    await sendMessage(
+      chatId,
+      `Title updated to "${result.title}".\nSlug stays "${result.slug}".\nNote: the site detail page matches titles against AniList — keep the AniList title if you want them linked.`
+    );
+    return;
+  }
+
+  const yearMatch = /^year\s+([a-z0-9-]+)\s*\|\s*(\d{4})$/i.exec(raw);
+  if (yearMatch) {
+    const slug = yearMatch[1].toLowerCase();
+    const year = Number(yearMatch[2]);
+    if (!Number.isInteger(year) || year < 1900 || year > new Date().getFullYear() + 2) {
+      await sendMessage(chatId, "Use a valid release year, e.g. /edit year naruto | 2002");
+      return;
+    }
+    const result = await withLibraryLock(async () => {
+      const fresh = await readLibrary();
+      const target = fresh.shows?.[slug];
+      if (!target) return null;
+      target.year = year;
+      target.updatedAt = new Date().toISOString();
+      await writeLibrary(fresh);
+      return target;
+    });
+    if (!result) {
+      await sendMessage(chatId, `No title with slug "${slug}".`);
+      return;
+    }
+    await regenerateBotSite();
+    await sendMessage(chatId, `Year for "${result.title}" updated to ${year}.`);
+    return;
+  }
+
+  const synopsisMatch = /^synopsis\s+([a-z0-9-]+)\s*\|\s*([\s\S]+)$/i.exec(raw);
+  if (synopsisMatch) {
+    const slug = synopsisMatch[1].toLowerCase();
+    const synopsis = synopsisMatch[2].replace(/\s+/g, " ").trim().slice(0, 500);
+    if (!synopsis) {
+      await sendMessage(chatId, "Synopsis cannot be empty.");
+      return;
+    }
+    const result = await withLibraryLock(async () => {
+      const fresh = await readLibrary();
+      const target = fresh.shows?.[slug];
+      if (!target) return null;
+      target.synopsis = synopsis;
+      target.updatedAt = new Date().toISOString();
+      await writeLibrary(fresh);
+      return target;
+    });
+    if (!result) {
+      await sendMessage(chatId, `No title with slug "${slug}".`);
+      return;
+    }
+    await regenerateBotSite();
+    await sendMessage(chatId, `Synopsis updated for "${result.title}".`);
+    return;
+  }
+
+  const groupMatch = /^group\s+([\s\S]+?)\s*\|\s*([\s\S]+)$/i.exec(raw);
+  if (groupMatch) {
+    const targetKey = normalizeKey(groupMatch[1]);
+    const newTitle = groupMatch[2].replace(/\s+/g, " ").trim().slice(0, 80);
+    if (!targetKey || !newTitle) {
+      await sendMessage(chatId, "Usage: /edit group <current group> | New group title");
+      return;
+    }
+    const changed = await withMetadataLock(async () => {
+      const items = await readMetadata();
+      let count = 0;
+      for (const item of items) {
+        const key = groupKeyOf(item);
+        const titleKey = normalizeKey(item.animeName || item.originalName || "");
+        if (key === targetKey || titleKey === targetKey) {
+          item.animeName = newTitle;
+          item.groupKey = newTitle.toLowerCase().replace(/\s+/g, " ");
+          count += 1;
+        }
+      }
+      if (count) {
+        await writeMetadata(items);
+        await generateSite(items, await readLibrary());
+      }
+      return count;
+    });
+    await sendMessage(
+      chatId,
+      changed
+        ? `Updated ${changed} file${changed === 1 ? "" : "s"} to group "${newTitle}".`
+        : `No download group matched "${groupMatch[1]}". Use /edit to list groups.`
+    );
+    return;
+  }
+
+  await sendMessage(chatId, "Unknown /edit target. Send /edit to see usage and current titles/groups.");
+}
+
+function episodeLinkBlock(title, episodeNumber, quality, slug) {
+  const encodedSlug = encodeURIComponent(slug);
+  const watchUrl = `${PUBLIC_BASE_URL}/watch/${encodedSlug}/${episodeNumber}?quality=${encodeURIComponent(quality)}`;
+  const downloadUrl = `${PUBLIC_BASE_URL}/episode/${encodedSlug}/${episodeNumber}/${encodeURIComponent(quality)}`;
+  return `${title} — E${episodeNumber} ${quality}\nWatch: ${watchUrl}\nDownload: ${downloadUrl}`;
+}
+
+async function getLinkBatch(chatId, arg) {
+  const tokens = String(arg || "").trim().split(/\s+/).filter(Boolean);
+  const [library, list] = await Promise.all([readLibrary(), readMetadata()]);
+
+  if (tokens[0] && tokens[0].toLowerCase() === "downloads") {
+    const count = Math.min(15, Math.max(1, Number(tokens[1]) || 5));
+    const groups = groupItems(list);
+    if (!groups.length) {
+      await sendMessage(chatId, "No public downloads yet.");
+      return;
+    }
+    const blocks = [];
+    for (const group of groups) {
+      for (const item of group.variants) {
+        if (blocks.length >= count) break;
+        const tags = [item.quality, item.audio].filter(Boolean).join(" · ");
+        const downloadPath = item.downloadPath || `/download/${encodeURIComponent(item.id)}`;
+        blocks.push(`${group.title}${tags ? ` — ${tags}` : ""}\n${PUBLIC_BASE_URL}${downloadPath}`);
+      }
+      if (blocks.length >= count) break;
+    }
+    await sendMessage(chatId, `Download links (${blocks.length})\n\n${blocks.join("\n\n")}`.slice(0, 3900));
+    return;
+  }
+
+  let show = null;
+  let count = 5;
+  if (tokens[0] && /^\d+$/.test(tokens[0])) {
+    count = Math.min(15, Math.max(1, Number(tokens[0])));
+  } else if (tokens[0]) {
+    show = findShowByQuery(library, tokens[0]);
+    if (!show) {
+      await sendMessage(chatId, `No title matched "${tokens[0]}". Use /list to see slugs, or /get_link_batch downloads [count].`);
+      return;
+    }
+    if (tokens[1] && /^\d+$/.test(tokens[1])) count = Math.min(15, Math.max(1, Number(tokens[1])));
+  }
+
+  const shows = show
+    ? [show]
+    : Object.values(library.shows || {}).sort((a, b) =>
+        String(b.updatedAt || "").localeCompare(String(a.updatedAt || ""))
+      );
+  const blocks = [];
+  for (const item of shows) {
+    for (const episodeNumber of episodeNumbers(library, item)) {
+      const qualities = Object.keys(library.episodes?.[item.slug]?.[String(episodeNumber)] || {}).sort(
+        (a, b) => qualityRank(b) - qualityRank(a)
+      );
+      for (const quality of qualities) {
+        if (blocks.length >= count) break;
+        blocks.push(episodeLinkBlock(item.title || item.slug, episodeNumber, quality, item.slug));
+      }
+      if (blocks.length >= count) break;
+    }
+    if (blocks.length >= count) break;
+  }
+  if (!blocks.length) {
+    await sendMessage(chatId, show ? `${show.title} has no episodes yet.` : "No library episodes yet.");
+    return;
+  }
+  const header = show ? `${show.title} — link batch (${blocks.length})` : `Latest link batch (${blocks.length})`;
+  const footer = "More: /get_link_batch [slug] [count] or /get_link_batch downloads [count]";
+  await sendMessage(chatId, `${header}\n\n${blocks.join("\n\n")}\n\n${footer}`.slice(0, 3900));
+}
+
+function deleteCode() {
+  return randomBytes(3).toString("hex").toUpperCase();
+}
+
+function pendingDeleteFor(chatId) {
+  const key = String(chatId);
+  const pending = pendingDeletes.get(key);
+  if (!pending) return null;
+  if (pending.expiresAt <= Date.now()) {
+    pendingDeletes.delete(key);
+    return null;
+  }
+  return pending;
+}
+
+async function planDelete(chatId, arg) {
+  const raw = String(arg || "").trim();
+  const usage =
+    "Delete (two-step)\n" +
+    "/del show <slug>\n" +
+    "/del episode <slug> <episode> [quality]\n" +
+    "/del download <group title or file id prefix>\n" +
+    "Then confirm with: /del confirm <code>\n" +
+    "/cancel aborts the pending delete.";
+  if (!raw) {
+    await sendMessage(chatId, usage);
+    return;
+  }
+
+  const confirmMatch = /^confirm\s+([A-Za-z0-9]+)$/i.exec(raw);
+  if (confirmMatch) {
+    const pending = pendingDeleteFor(chatId);
+    if (!pending) {
+      await sendMessage(chatId, "No pending delete. Start with /del <target>.");
+      return;
+    }
+    if (confirmMatch[1].toUpperCase() !== pending.code) {
+      await sendMessage(chatId, "Wrong confirmation code. Try again or /cancel.");
+      return;
+    }
+    pendingDeletes.delete(String(chatId));
+    await executeDelete(chatId, pending.plan);
+    return;
+  }
+
+  const [library, list] = await Promise.all([readLibrary(), readMetadata()]);
+  let plan = null;
+  let summary = "";
+
+  const showMatch = /^show\s+([a-z0-9-]+)$/i.exec(raw);
+  if (showMatch) {
+    const slug = showMatch[1].toLowerCase();
+    const show = library.shows?.[slug];
+    if (!show) {
+      await sendMessage(chatId, `No title with slug "${slug}".`);
+      return;
+    }
+    const episodes = episodeNumbers(library, show);
+    let qualityCount = 0;
+    for (const number of episodes) qualityCount += Object.keys(library.episodes?.[slug]?.[String(number)] || {}).length;
+    plan = { kind: "show", slug };
+    summary =
+      `Delete title "${show.title}" (${slug}) and its ${episodes.length} episode${episodes.length === 1 ? "" : "s"} / ` +
+      `${qualityCount} file entr${qualityCount === 1 ? "y" : "ies"} from library.json?\nTelegram files are not deleted from Telegram.`;
+  } else {
+    const episodeMatch = /^episode\s+([a-z0-9-]+)\s+(\d+)(?:\s+([a-z0-9]+))?$/i.exec(raw);
+    if (episodeMatch) {
+      const slug = episodeMatch[1].toLowerCase();
+      const episodeNumber = Number(episodeMatch[2]);
+      const qualityRaw = episodeMatch[3] ? normalizeQuality(episodeMatch[3]) || episodeMatch[3].toLowerCase() : "";
+      const show = library.shows?.[slug];
+      const variants = show ? library.episodes?.[slug]?.[String(episodeNumber)] || {} : {};
+      if (!show || !Number.isInteger(episodeNumber) || episodeNumber < 1 || !Object.keys(variants).length) {
+        await sendMessage(chatId, `No matching episode found.`);
+        return;
+      }
+      if (qualityRaw && !variants[qualityRaw]) {
+        await sendMessage(chatId, `Episode ${episodeNumber} has no ${qualityRaw} file. Available: ${Object.keys(variants).join(", ")}`);
+        return;
+      }
+      plan = { kind: "episode", slug, episode: episodeNumber, quality: qualityRaw || null };
+      summary = qualityRaw
+        ? `Delete "${show.title}" episode ${episodeNumber} ${qualityRaw} from library.json?`
+        : `Delete "${show.title}" episode ${episodeNumber} (${Object.keys(variants).join(" / ")}) from library.json?`;
+    } else {
+      const dlMatch = /^download\s+([\s\S]+)$/i.exec(raw);
+      if (dlMatch) {
+        const target = dlMatch[1].trim();
+        const targetKey = normalizeKey(target);
+        const groupMatches = list.filter((item) => {
+          const key = groupKeyOf(item);
+          const titleKey = normalizeKey(item.animeName || item.originalName || "");
+          return key === targetKey || titleKey === targetKey;
+        });
+        let matches = groupMatches;
+        if (groupMatches.length) {
+          plan = { kind: "downloadGroup", key: groupKeyOf(groupMatches[0]) };
+        } else if (target.length >= 6) {
+          matches = list.filter((item) => String(item.id || "").toLowerCase().startsWith(target.toLowerCase()));
+          if (matches.length) plan = { kind: "downloadIds", ids: matches.map((item) => item.id) };
+        }
+        if (!matches.length) {
+          await sendMessage(chatId, `No download matched "${target}". Use /downloads to see titles.`);
+          return;
+        }
+        const bytes = matches.reduce((sum, item) => sum + Number(item.size || 0), 0);
+        const titles = [...new Set(matches.map((item) => item.animeName || "Untitled"))].slice(0, 5).join(", ");
+        summary = `Delete ${matches.length} download file${matches.length === 1 ? "" : "s"} (${formatBytes(bytes)}) for: ${titles}?`;
+      }
+    }
+  }
+
+  if (!plan) {
+    await sendMessage(chatId, usage);
+    return;
+  }
+  const code = deleteCode();
+  pendingDeletes.set(String(chatId), { code, plan, expiresAt: Date.now() + PENDING_DELETE_MS });
+  await sendMessage(
+    chatId,
+    `${summary}\n\nThis is permanent. Reply within 5 minutes:\n/del confirm ${code}\nOr /cancel to abort.`
+  );
+}
+
+async function executeDelete(chatId, plan) {
+  if (plan.kind === "show") {
+    const removed = await withLibraryLock(async () => {
+      const library = await readLibrary();
+      const show = library.shows?.[plan.slug];
+      if (!show) return null;
+      delete library.shows[plan.slug];
+      delete library.episodes?.[plan.slug];
+      await writeLibrary(library);
+      return show;
+    });
+    if (!removed) {
+      await sendMessage(chatId, "That title was already removed.");
+      return;
+    }
+    await regenerateBotSite();
+    await sendMessage(chatId, `Deleted "${removed.title}" from the episode library. Telegram files are untouched.`);
+    return;
+  }
+
+  if (plan.kind === "episode") {
+    const result = await withLibraryLock(async () => {
+      const library = await readLibrary();
+      const show = library.shows?.[plan.slug];
+      const variants = library.episodes?.[plan.slug]?.[String(plan.episode)];
+      if (!show || !variants) return null;
+      const removedQualities = plan.quality ? [plan.quality] : Object.keys(variants);
+      if (plan.quality) delete variants[plan.quality];
+      if (!plan.quality || !Object.keys(variants).length) {
+        delete library.episodes[plan.slug][String(plan.episode)];
+      }
+      if (!Object.keys(library.episodes?.[plan.slug] || {}).length) delete library.episodes[plan.slug];
+      show.updatedAt = new Date().toISOString();
+      await writeLibrary(library);
+      return { show, removedQualities };
+    });
+    if (!result) {
+      await sendMessage(chatId, "That episode was already removed.");
+      return;
+    }
+    await regenerateBotSite();
+    await sendMessage(
+      chatId,
+      `Deleted "${result.show.title}" episode ${plan.episode}${plan.quality ? ` (${plan.quality})` : ""} from the episode library.`
+    );
+    return;
+  }
+
+  if (plan.kind === "downloadGroup" || plan.kind === "downloadIds") {
+    const removed = await withMetadataLock(async () => {
+      const items = await readMetadata();
+      const keep = [];
+      const gone = [];
+      for (const item of items) {
+        const match = plan.kind === "downloadGroup" ? groupKeyOf(item) === plan.key : plan.ids.includes(item.id);
+        if (match) gone.push(item);
+        else keep.push(item);
+      }
+      if (!gone.length) return null;
+      for (const item of gone) {
+        if (!item.storedName) continue;
+        const full = path.join(UPLOAD_DIR, item.storedName);
+        if (path.dirname(full) !== UPLOAD_DIR || path.basename(full) !== item.storedName) continue;
+        await rm(full, { force: true }).catch(() => {});
+      }
+      await writeMetadata(keep);
+      await generateSite(keep, await readLibrary());
+      return gone;
+    });
+    if (!removed) {
+      await sendMessage(chatId, "Those downloads were already removed.");
+      return;
+    }
+    const bytes = removed.reduce((sum, item) => sum + Number(item.size || 0), 0);
+    const titles = [...new Set(removed.map((item) => item.animeName || "Untitled"))].slice(0, 6).join(", ");
+    await sendMessage(chatId, `Deleted ${removed.length} download file${removed.length === 1 ? "" : "s"} (${formatBytes(bytes)}) for ${titles}.`);
+    return;
+  }
+
+  await sendMessage(chatId, "Unknown delete plan.");
+}
+
+function pendingPosterFor(chatId) {
+  const key = String(chatId);
+  const pending = pendingPosterPrompt.get(key);
+  if (!pending) return null;
+  if (pending.expiresAt <= Date.now()) {
+    pendingPosterPrompt.delete(key);
+    return null;
+  }
+  return pending;
+}
+
+function posterImageFromMessage(message) {
+  if (message?.photo?.length) {
+    const photo = message.photo[message.photo.length - 1];
+    return { fileId: photo.file_id, mime: "image/jpeg", size: Number(photo.file_size || 0) };
+  }
+  if (message?.document && String(message.document.mime_type || "").startsWith("image/")) {
+    return {
+      fileId: message.document.file_id,
+      mime: message.document.mime_type,
+      size: Number(message.document.file_size || 0),
+    };
+  }
+  return null;
+}
+
+async function preparePosterChange(chatId, arg) {
+  const raw = String(arg || "").trim();
+  const library = await readLibrary();
+  if (!raw) {
+    const shows = Object.values(library.shows || {});
+    const lines = ["Change series artwork", "Usage: /change_poster <slug>", "/change_poster <slug> clear", ""];
+    if (shows.length) {
+      for (const show of shows.slice(0, 20)) {
+        lines.push(`• ${show.slug} — ${show.title} (${show.poster?.fileId ? "custom poster" : "no custom poster"})`);
+      }
+    } else {
+      lines.push("(no titles yet; use /add)");
+    }
+    await sendMessage(chatId, lines.join("\n").slice(0, 3900));
+    return;
+  }
+
+  const clearMatch = /^([a-z0-9-]+)\s+clear$/i.exec(raw);
+  if (clearMatch) {
+    const slug = clearMatch[1].toLowerCase();
+    const result = await withLibraryLock(async () => {
+      const fresh = await readLibrary();
+      const show = fresh.shows?.[slug];
+      if (!show) return null;
+      delete show.poster;
+      show.updatedAt = new Date().toISOString();
+      await writeLibrary(fresh);
+      return show;
+    });
+    if (!result) {
+      await sendMessage(chatId, `No title with slug "${slug}".`);
+      return;
+    }
+    await regenerateBotSite();
+    await sendMessage(chatId, `Cleared custom poster for "${result.title}".`);
+    return;
+  }
+
+  const slug = raw.toLowerCase();
+  const show = library.shows?.[slug];
+  if (!show) {
+    await sendMessage(chatId, `No title with slug "${raw}". Use /change_poster to list titles.`);
+    return;
+  }
+  pendingPosterPrompt.set(String(chatId), { slug, expiresAt: Date.now() + PENDING_POSTER_MS });
+  await sendMessage(
+    chatId,
+    `Send a photo for "${show.title}" (JPG/PNG, up to 10 MB).\nIt will appear on the Telegram feed page.\nSend /cancel to stop.`
+  );
+}
+
+async function setShowPoster(chatId, slug, image) {
+  if (image.size > 10 * 1024 * 1024) {
+    await sendMessage(chatId, "That image is too large. Send a photo up to 10 MB.");
+    return;
+  }
+  try {
+    const info = await tgApi("getFile", { file_id: image.fileId });
+    if (Number(info?.file_size || 0) > 10 * 1024 * 1024) {
+      await sendMessage(chatId, "That image is too large. Send a photo up to 10 MB.");
+      return;
+    }
+  } catch (error) {
+    await sendMessage(chatId, `Could not read that image from Telegram: ${error.message}`);
+    return;
+  }
+  const now = new Date().toISOString();
+  const result = await withLibraryLock(async () => {
+    const fresh = await readLibrary();
+    const show = fresh.shows?.[slug];
+    if (!show) return null;
+    show.poster = { fileId: image.fileId, mime: image.mime || "image/jpeg", updatedAt: now };
+    show.updatedAt = now;
+    await writeLibrary(fresh);
+    return show;
+  });
+  if (!result) {
+    await sendMessage(chatId, "That title no longer exists.");
+    return;
+  }
+  await regenerateBotSite();
+  const url = `${PUBLIC_BASE_URL}/poster/${encodeURIComponent(slug)}?v=${encodeURIComponent(now)}`;
+  await sendMessage(chatId, `Poster updated for "${result.title}".\n${url}`);
+}
+
+function normalizeChannelRef(value) {
+  return String(value || "")
+    .trim()
+    .replace(/^https?:\/\/(?:t\.me|telegram\.me)\//i, "")
+    .replace(/^@/, "")
+    .replace(/\/+$/, "");
+}
+
+let cachedBotId = "";
+async function getBotId() {
+  if (cachedBotId) return cachedBotId;
+  const me = await tgApi("getMe", {});
+  cachedBotId = String(me?.id || "");
+  return cachedBotId;
+}
+
+async function addChannels(chatId, arg) {
+  const refs = String(arg || "")
+    .split(/[\s,]+/)
+    .map((item) => normalizeChannelRef(item))
+    .filter(Boolean);
+  if (!refs.length) {
+    await sendMessage(chatId, "Usage: /add_channel @channelusername or -1001234567890\nMake the bot an admin in the channel first.");
+    return;
+  }
+  let botId = "";
+  try {
+    botId = await getBotId();
+  } catch (error) {
+    await sendMessage(chatId, `Could not load bot identity: ${error.message}`);
+    return;
+  }
+  const lines = [];
+  for (const ref of refs.slice(0, 5)) {
+    try {
+      const target = /^-?\d+$/.test(ref) ? Number(ref) : `@${ref}`;
+      const chat = await tgApi("getChat", { chat_id: target });
+      if (!chat?.id || (chat.type !== "channel" && chat.type !== "supergroup")) {
+        lines.push(`• ${ref}: not a Telegram channel.`);
+        continue;
+      }
+      const member = await tgApi("getChatMember", { chat_id: chat.id, user_id: botId });
+      if (!["administrator", "creator"].includes(String(member?.status || ""))) {
+        lines.push(`• ${chat.title || ref}: add the bot as a channel admin first.`);
+        continue;
+      }
+      const result = await updateBotConfig((cfg) => {
+        if (cfg.channels.some((item) => String(item.id) === String(chat.id))) return { exists: true };
+        cfg.channels.push({
+          id: chat.id,
+          title: chat.title || chat.username || String(chat.id),
+          username: chat.username || "",
+          addedAt: new Date().toISOString(),
+        });
+        return { exists: false };
+      });
+      lines.push(
+        result.exists
+          ? `• ${chat.title || ref}: already registered.`
+          : `• Added ${chat.title || ref}${chat.username ? ` (@${chat.username})` : ""}.`
+      );
+    } catch (error) {
+      lines.push(`• ${ref}: ${error.message}`);
+    }
+  }
+  await sendMessage(chatId, lines.join("\n").slice(0, 3900));
+}
+
+async function listChannels(chatId) {
+  const config = await readBotConfig();
+  if (!config.channels.length) {
+    await sendMessage(chatId, "No channels registered yet.\nAdd one with: /add_channel @channelusername (bot must be an admin there).");
+    return;
+  }
+  const lines = [`Registered channels (${config.channels.length})`];
+  for (const channel of config.channels) {
+    const added = channel.addedAt ? channel.addedAt.slice(0, 10) : "-";
+    lines.push(`• ${channel.title}${channel.username ? ` (@${channel.username})` : ""} — ${channel.id} · added ${added}`);
+  }
+  lines.push("", `Auto-publish new episodes: ${config.autoPublish ? "ON" : "OFF"} · /upload_settings autopublish on|off`);
+  await sendMessage(chatId, lines.join("\n"));
+}
+
+async function removeChannel(chatId, arg) {
+  const raw = String(arg || "").trim();
+  if (!raw) {
+    await sendMessage(chatId, "Usage: /remove_channel @channelusername | <channel id> | all");
+    return;
+  }
+  const config = await readBotConfig();
+  if (!config.channels.length) {
+    await sendMessage(chatId, "No channels registered.");
+    return;
+  }
+  if (raw.toLowerCase() === "all") {
+    const count = config.channels.length;
+    await updateBotConfig((cfg) => {
+      cfg.channels = [];
+    });
+    await sendMessage(chatId, `Removed ${count} registered channel${count === 1 ? "" : "s"}.`);
+    return;
+  }
+  const target = normalizeChannelRef(raw).toLowerCase();
+  const removed = await updateBotConfig((cfg) => {
+    const index = cfg.channels.findIndex(
+      (channel) =>
+        String(channel.id).toLowerCase() === target ||
+        channel.username.toLowerCase() === target ||
+        channel.title.toLowerCase() === target
+    );
+    if (index < 0) return null;
+    return cfg.channels.splice(index, 1)[0];
+  });
+  await sendMessage(
+    chatId,
+    removed
+      ? `Removed ${removed.title}${removed.username ? ` (@${removed.username})` : ""}.`
+      : `No registered channel matched "${raw}". Use /list_channels.`
+  );
+}
+
+function episodePostPayload(show, episodeNumber, variants) {
+  const qualities = Object.keys(variants || {}).sort((a, b) => qualityRank(b) - qualityRank(a));
+  const best = qualities.find((quality) => variants[quality]?.fileId) || qualities[0];
+  if (!best) return null;
+  const slug = encodeURIComponent(show.slug);
+  const watchUrl = `${PUBLIC_BASE_URL}/watch/${slug}/${episodeNumber}?quality=${encodeURIComponent(best)}`;
+  const downloadUrl = `${PUBLIC_BASE_URL}/episode/${slug}/${episodeNumber}/${encodeURIComponent(best)}`;
+  const text =
+    `<b>${esc(show.title || show.slug)}</b>\n` +
+    `Episode ${episodeNumber} · ${esc(qualities.join(" / "))}\n\n` +
+    `Watch or download from Anime Library. Only files you own or may distribute.`;
+  const reply_markup = {
+    inline_keyboard: [
+      [
+        { text: `▶️ Watch ${best}`, url: watchUrl },
+        { text: "⬇️ Download", url: downloadUrl },
+      ],
+      [{ text: "🌐 Open Anime Library", url: publicFeedUrl() }],
+    ],
+  };
+  return { text, reply_markup };
+}
+
+async function publishEpisodeToChannels(show, episodeNumber, variants, configOverride = null) {
+  const config = configOverride || (await readBotConfig());
+  if (!config.channels.length) return { total: 0, published: [], failed: [] };
+  const payload = episodePostPayload(show, episodeNumber, variants);
+  if (!payload) {
+    return {
+      total: config.channels.length,
+      published: [],
+      failed: [{ title: "All", error: "No episode file found." }],
+    };
+  }
+  const published = [];
+  const failed = [];
+  for (const channel of config.channels) {
+    try {
+      await tgApi("sendMessage", {
+        chat_id: channel.id,
+        text: payload.text,
+        parse_mode: "HTML",
+        disable_web_page_preview: true,
+        reply_markup: payload.reply_markup,
+      });
+      published.push(channel.title);
+    } catch (error) {
+      failed.push({ title: channel.title, error: error.message });
+    }
+  }
+  return { total: config.channels.length, published, failed };
+}
+
+function publishSummaryText(show, episodeNumber, result) {
+  if (!result.total) return "No channels registered. Add one with /add_channel @channelusername.";
+  const lines = [];
+  if (result.published.length) {
+    lines.push(
+      `Published "${show.title}" episode ${episodeNumber} to ${result.published.length} channel${result.published.length === 1 ? "" : "s"}: ${result.published.join(", ")}`
+    );
+  }
+  if (result.failed.length) {
+    lines.push(`Failed (${result.failed.length}):`);
+    for (const item of result.failed.slice(0, 5)) lines.push(`• ${item.title}: ${String(item.error).slice(0, 120)}`);
+  }
+  return lines.join("\n").slice(0, 3900);
+}
+
+async function publishToChannels(chatId, arg) {
+  const tokens = String(arg || "").trim().split(/\s+/).filter(Boolean);
+  if (!tokens.length) {
+    await sendMessage(
+      chatId,
+      "Usage: /channel_publish <slug> [episode]\nExample: /channel_publish one-punch-man 1\nOmit episode to publish the latest episode.\nAdd channels first with /add_channel @channelusername."
+    );
+    return;
+  }
+  const library = await readLibrary();
+  const show = findShowByQuery(library, tokens[0]);
+  if (!show) {
+    await sendMessage(chatId, `No title matched "${tokens[0]}". Use /list to see slugs.`);
+    return;
+  }
+  const episodes = episodeNumbers(library, show);
+  if (!episodes.length) {
+    await sendMessage(chatId, `${show.title} has no episodes yet.`);
+    return;
+  }
+  let episodeNumber = episodes[episodes.length - 1];
+  if (tokens[1]) {
+    episodeNumber = Number(tokens[1]);
+    if (!Number.isInteger(episodeNumber) || !episodes.includes(episodeNumber)) {
+      await sendMessage(chatId, `${show.title} has no episode ${tokens[1]}. Available: ${episodes.join(", ")}`);
+      return;
+    }
+  }
+  const config = await readBotConfig();
+  const variants = library.episodes?.[show.slug]?.[String(episodeNumber)] || {};
+  const result = await publishEpisodeToChannels(show, episodeNumber, variants, config);
+  await sendMessage(chatId, publishSummaryText(show, episodeNumber, result));
+}
+
+async function showUploadSettings(chatId, arg) {
+  const raw = String(arg || "").trim();
+  if (raw) {
+    const match = /^autopublish\s+(on|off|true|false|1|0)$/i.exec(raw);
+    if (!match) {
+      await sendMessage(chatId, "Usage:\n/upload_settings\n/upload_settings autopublish on|off");
+      return;
+    }
+    const enabled = /^(on|true|1)$/i.test(match[1]);
+    const config = await updateBotConfig((cfg) => {
+      cfg.autoPublish = enabled;
+      return cfg;
+    });
+    const note = enabled && !config.channels.length ? "\nNo channels registered yet — add one with /add_channel @channel." : "";
+    await sendMessage(chatId, `Auto-publish new episodes: ${enabled ? "ON" : "OFF"}.${note}`);
+    return;
+  }
+  const [config, library, list] = await Promise.all([readBotConfig(), readLibrary(), readMetadata()]);
+  const localApi = TELEGRAM_API_ROOT !== "https://api.telegram.org";
+  const lines = [
+    "Upload settings",
+    `Max upload: ${formatBytes(MAX_FILE_BYTES)} (${localApi ? "local Bot API" : "cloud Bot API"})`,
+    `Library qualities: ${LIBRARY_QUALITIES.join(", ")}`,
+    `Episode titles: ${Object.keys(library.shows || {}).length}`,
+    `Stored downloads: ${list.length} file${list.length === 1 ? "" : "s"}`,
+    `Auto-publish new episodes: ${config.autoPublish ? "ON" : "OFF"}`,
+    `Registered channels: ${config.channels.length}`,
+    `Custom welcome buttons: ${config.customButtons.length}`,
+    "",
+    "Toggle auto-publish: /upload_settings autopublish on|off",
+  ];
+  await sendMessage(chatId, lines.join("\n"));
 }
 
 function pendingUploadFor(chatId) {
@@ -1148,7 +2403,7 @@ async function storeEpisode(chatId, message, episode) {
     };
     show.updatedAt = now;
     await writeLibrary(library);
-    return { show, replaced };
+    return { show: { ...show }, replaced, variants: { ...library.episodes[episode.slug][key] } };
   });
 
   if (!result) {
@@ -1165,6 +2420,17 @@ async function storeEpisode(chatId, message, episode) {
     `${result.replaced ? "Replaced" : "Uploaded"} ${result.show.title} — episode ${episode.episode} (${episode.quality}).\n` +
       `Watch: ${watchUrl}\nDownload: ${downloadUrl}`
   );
+
+  if (!result.replaced) {
+    const config = await readBotConfig();
+    if (config.autoPublish && config.channels.length) {
+      const publishResult = await publishEpisodeToChannels(result.show, episode.episode, result.variants, config);
+      if (publishResult.published.length || publishResult.failed.length) {
+        const summary = publishSummaryText(result.show, episode.episode, publishResult);
+        if (summary) await sendMessage(chatId, summary);
+      }
+    }
+  }
 }
 
 async function generateSite(list, library = emptyLibrary()) {
@@ -1483,13 +2749,87 @@ async function handleUpdate(update) {
       await showTelegramIds(chatId, message);
       return;
     }
+    if (/^\/ping(?:@\w+)?\b/i.test(caption)) {
+      await showPing(chatId);
+      return;
+    }
+    if (/^\/categories(?:@\w+)?\b/i.test(caption)) {
+      await manageCategories(chatId, commandArg(caption, "categories"));
+      return;
+    }
+    if (/^\/schedule(?:@\w+)?\b/i.test(caption)) {
+      await manageSchedule(chatId, commandArg(caption, "schedule"));
+      return;
+    }
+    if (/^\/edit_m(?:@\w+)?\b/i.test(caption)) {
+      await manageCustomButtons(chatId, commandArg(caption, "edit_m"));
+      return;
+    }
+    if (/^\/edit(?:@\w+)?\b/i.test(caption)) {
+      await manageEdit(chatId, commandArg(caption, "edit"));
+      return;
+    }
+    if (/^\/change_poster(?:@\w+)?\b/i.test(caption)) {
+      await preparePosterChange(chatId, commandArg(caption, "change_poster"));
+      return;
+    }
+    if (/^\/get_link_batch(?:@\w+)?\b/i.test(caption)) {
+      await getLinkBatch(chatId, commandArg(caption, "get_link_batch"));
+      return;
+    }
+    if (/^\/del(?:@\w+)?\b/i.test(caption)) {
+      await planDelete(chatId, commandArg(caption, "del"));
+      return;
+    }
+    if (/^\/add_channel(?:@\w+)?\b/i.test(caption)) {
+      await addChannels(chatId, commandArg(caption, "add_channel"));
+      return;
+    }
+    if (/^\/remove_channel(?:@\w+)?\b/i.test(caption)) {
+      await removeChannel(chatId, commandArg(caption, "remove_channel"));
+      return;
+    }
+    if (/^\/list_channels(?:@\w+)?\b/i.test(caption)) {
+      await listChannels(chatId);
+      return;
+    }
+    if (/^\/channel_publish(?:@\w+)?\b/i.test(caption)) {
+      await publishToChannels(chatId, commandArg(caption, "channel_publish"));
+      return;
+    }
+    if (/^\/upload_settings(?:@\w+)?\b/i.test(caption)) {
+      await showUploadSettings(chatId, commandArg(caption, "upload_settings"));
+      return;
+    }
     if (/^\/upload(?:@\w+)?\b/i.test(caption)) {
       await beginUpload(chatId, commandArg(caption, "upload"));
       return;
     }
     if (/^\/(?:done|cancel)(?:@\w+)?\b/i.test(caption)) {
-      pendingUploadPrompt.delete(String(chatId));
-      await sendMessage(chatId, "Upload mode cleared.");
+      const key = String(chatId);
+      const isCancel = /^\/cancel(?:@\w+)?\b/i.test(caption);
+      const hadUpload = pendingUploadPrompt.delete(key);
+      const hadDelete = pendingDeletes.delete(key);
+      const hadPoster = pendingPosterPrompt.delete(key);
+      if (isCancel) {
+        await sendMessage(
+          chatId,
+          hadUpload || hadDelete || hadPoster ? "Pending upload, delete and poster actions cleared." : "Nothing pending."
+        );
+      } else {
+        await sendMessage(chatId, "Upload mode cleared.");
+      }
+      return;
+    }
+    const posterPrompt = pendingPosterFor(chatId);
+    if (posterPrompt) {
+      const image = posterImageFromMessage(message);
+      if (image) {
+        pendingPosterPrompt.delete(String(chatId));
+        await setShowPoster(chatId, posterPrompt.slug, image);
+        return;
+      }
+      await sendMessage(chatId, `Send a photo for "${posterPrompt.slug}", or /cancel to stop.`);
       return;
     }
     if (!isStoreCaption(caption)) {
@@ -1844,6 +3184,17 @@ const server = http.createServer(async (req, res) => {
       });
     }
 
+    if (req.method === "GET" && pathname.startsWith("/poster/")) {
+      const parts = pathname.split("/").filter(Boolean);
+      const poster = parts.length === 2 && /^[a-z0-9-]{1,64}$/.test(parts[1]) ? (await readLibrary()).shows?.[parts[1]]?.poster : null;
+      if (!poster?.fileId) return send(res, 404, "Not found");
+      return proxyTelegramMedia(req, res, {
+        fileId: poster.fileId,
+        mime: poster.mime || "image/jpeg",
+        download: false,
+      });
+    }
+
     if ((req.method === "GET" || req.method === "HEAD") && (pathname.startsWith("/stream/") || pathname.startsWith("/episode/"))) {
       const parts = pathname.split("/").filter(Boolean);
       const episodeNumber = Number(parts[2]);
@@ -1980,6 +3331,19 @@ async function setupCommands() {
     { command: "downloads", description: "Show latest public downloads" },
     { command: "stats", description: "Show library and download counts" },
     { command: "id", description: "Show your Telegram chat and user ID" },
+    { command: "ping", description: "Telegram API latency and uptime" },
+    { command: "categories", description: "List, browse or set genres" },
+    { command: "schedule", description: "View or set the airing schedule" },
+    { command: "edit", description: "Rename titles, years, synopsis or download groups" },
+    { command: "edit_m", description: "Manage custom welcome buttons" },
+    { command: "change_poster", description: "Set a custom poster photo for a title" },
+    { command: "del", description: "Delete a title, episode or download (confirm)" },
+    { command: "upload_settings", description: "Show upload options and auto-publish" },
+    { command: "add_channel", description: "Register a Telegram channel for updates" },
+    { command: "list_channels", description: "List registered channels" },
+    { command: "remove_channel", description: "Remove a registered channel" },
+    { command: "channel_publish", description: "Publish an episode to channels" },
+    { command: "get_link_batch", description: "Export a batch of watch/download links" },
   ];
 
   // Show the menu only in the owner's private chat when possible. If Telegram

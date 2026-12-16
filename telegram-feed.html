@@ -450,9 +450,18 @@
                 aria-label="Download episode ${episode.number} in ${esc(best.quality)}">Download ↓</a>` : ""}
             </div>`;
         }).join("");
-        const meta = [show.year || "", ...(Array.isArray(show.genres) ? show.genres : [])].filter(Boolean).join(" · ");
+        const schedule = show.schedule?.day
+          ? `Airs ${show.schedule.day}${show.schedule.time ? ` ${show.schedule.time}` : ""}`
+          : "";
+        const meta = [show.year || "", ...(Array.isArray(show.genres) ? show.genres : []), schedule]
+          .filter(Boolean)
+          .join(" · ");
+        const poster = /^https?:\/\//i.test(String(show.posterUrl || ""))
+          ? `<div class="shelf-item__poster"><img src="${esc(show.posterUrl)}" alt="" loading="lazy"></div>`
+          : "";
         return `
           <li class="shelf-item library-show">
+            ${poster}
             <div class="shelf-item__body">
               <div class="shelf-item__top">
                 <h3 class="shelf-item__title">${esc(title)}</h3>

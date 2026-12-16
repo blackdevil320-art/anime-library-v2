@@ -182,12 +182,20 @@ async function loadTelegramLibrary(media) {
       .join("");
 
     const episodeCount = Number(show.episodeCount) || episodes.length;
+    const schedule = show.schedule?.day
+      ? `Airs ${show.schedule.day}${show.schedule.time ? ` ${show.schedule.time}` : ""}`
+      : "";
+    const poster = /^https?:\/\//i.test(String(show.posterUrl || ""))
+      ? `<div class="shelf-item__poster" style="width:64px;flex-basis:64px"><img src="${esc(show.posterUrl)}" alt="" loading="lazy"></div>`
+      : "";
     mount.innerHTML = `
       <section class="detail-section tg-library">
         <div class="tg-library__head">
+          ${poster}
           <div>
             <p class="eyebrow">Telegram library</p>
             <h2>Watch episodes</h2>
+            ${schedule ? `<p class="shelf-item__meta">${esc(schedule)}</p>` : ""}
           </div>
           <span class="chip chip--gold">${episodeCount} episode${episodeCount === 1 ? "" : "s"}</span>
         </div>
