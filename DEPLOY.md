@@ -168,6 +168,38 @@ If no token is configured yet, the bot serves a setup page at `/` and waits for 
 
 > The quick-tunnel URL changes every restart. The PC must stay on and awake. Downloads and `library.json` live in `telegram-anime-bot/data/` (gitignored). Polling clears any leftover webhook automatically, so switching from Render does not cause `409 Conflict`.
 
+### Option C: 2 GB uploads with a local Bot API server
+
+The cloud Bot API caps bot uploads at 50 MB and `getFile` downloads at 20 MB. A local [telegram-bot-api](https://github.com/tdlib/telegram-bot-api) server raises this to **2000 MB** for uploads and removes the download limit. The launcher starts it automatically when the binary and API ID/hash are present.
+
+1. Build once (MSYS2/MinGW-w64) or install a release:
+
+   ```bash
+   git clone --depth 1 https://github.com/tdlib/telegram-bot-api.git
+   cd telegram-bot-api && git submodule update --init --depth 1
+   export PATH=/mingw64/bin:$PATH
+   cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+   cmake --build build -j 4
+   ```
+
+2. Install it into the bot folder. The helper copies the exe and every DLL it needs:
+
+   ```powershell
+   cd telegram-anime-bot
+   powershell -ExecutionPolicy Bypass -File .\setup-local-api.ps1
+   ```
+
+   (Or copy `telegram-bot-api.exe` and the MinGW runtime DLLs manually into `.tools/telegram-bot-api/`; the launcher also adds `C:\Users\<you>\msys64\mingw64\bin` to `PATH`.)
+3. Save the Telegram **API ID** and **API hash** in `/admin`. On the first run the launcher calls `logOut` on the cloud Bot API once, then starts the local server on `http://127.0.0.1:8081` with `--local` and data in `data/telegram-bot-api/`.
+4. The launcher sets `TELEGRAM_API_ROOT=http://127.0.0.1:8081` and `MAX_FILE_BYTES=2097152000` for the bot. Episodes then stream from the local server's disk copy.
+
+Notes:
+
+- Keep `MAX_STORED_FILE_BYTES` (default 100 MB) small: the separate "store ..." download flow keeps a full copy in memory. Episode uploads stream and are not limited by it.
+- Switching Bot API servers invalidates old cloud `file_id`s. Re-upload episodes once after the switch.
+- Local uploads are stored on disk under `data/telegram-bot-api/`. Plan disk space (18 GB free ≈ nine 2 GB episodes).
+- If the local server fails to start, the launcher falls back to the cloud limit automatically.
+
 ---
 
 ## 4. Connect the website to the bot
