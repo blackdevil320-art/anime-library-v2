@@ -328,6 +328,9 @@ async function adminStatus() {
     downloads: list.length,
     botUsername: BOT_USERNAME,
     publicBaseUrl: PUBLIC_BASE_URL,
+    apiRoot: TELEGRAM_API_ROOT,
+    localApi: TELEGRAM_API_ROOT !== "https://api.telegram.org",
+    maxUploadBytes: MAX_FILE_BYTES,
   };
 }
 

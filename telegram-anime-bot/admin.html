@@ -384,6 +384,7 @@
             <div><dt>Episodes</dt><dd id="stat-episodes">-</dd></div>
             <div><dt>Downloads</dt><dd id="stat-downloads">-</dd></div>
             <div><dt>Mode</dt><dd id="stat-mode">-</dd></div>
+            <div><dt>Upload limit</dt><dd id="stat-limit">-</dd></div>
           </dl>
           <p class="hint">Upload files in Telegram. This page only configures the bot.</p>
           <a class="primary link" id="feed-link" href="/" target="_blank" rel="noopener">Open the bot feed</a>
@@ -428,6 +429,15 @@
           /[&<>"']/g,
           (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char]
         );
+      }
+
+      function formatLimit(bytes) {
+        const value = Number(bytes) || 0;
+        if (value >= 1024 ** 3) {
+          const gb = value / 1024 ** 3;
+          return `${gb.toFixed(gb >= 10 ? 0 : 1)} GB`;
+        }
+        return `${Math.round(value / 1024 ** 2)} MB`;
       }
 
       async function api(path, options = {}) {
@@ -491,8 +501,8 @@
           ? `Saved token: ${data.token.preview}`
           : "No token saved yet. Paste the BotFather token above.";
         $("api-hint").textContent = data.apiHash && data.apiHash.set
-          ? `Saved API hash: ${data.apiHash.preview}. API ID/hash are reserved for MTProto/userbot uploads; the current bot uses the Bot API.`
-          : "API ID/hash are optional and reserved for MTProto/userbot uploads. The current bot uses the Bot API.";
+          ? `Saved API hash: ${data.apiHash.preview}. With the local Bot API server these lift the 20 MB limit to 2 GB.`
+          : "API ID/hash power the local Bot API server (2 GB uploads). Get them from my.telegram.org.";
         $("status-title").textContent = data.configured
           ? `Connected${data.botUsername ? ` as @${data.botUsername}` : ""}`
           : "Setup needed";
@@ -509,6 +519,7 @@
         $("stat-episodes").textContent = status.episodes;
         $("stat-downloads").textContent = status.downloads;
         $("stat-mode").textContent = status.mode;
+        $("stat-limit").textContent = formatLimit(status.maxUploadBytes) + (status.localApi ? " local" : "");
         const pill = $("status-pill");
         pill.textContent = status.configured ? "Live" : "Setup";
         pill.className = "pill " + (status.configured ? "ok" : "warn");
