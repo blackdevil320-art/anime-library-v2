@@ -114,7 +114,8 @@ Library qualities are `480p`, `720p`, and `1080p`. Repeat for other episodes and
 - `Title` must match a title created with `/add` (matching is case-insensitive and slug-based).
 - Videos stay in Telegram. The bot stores only file IDs and metadata in `data/library.json`.
 - Streaming uses the Telegram Bot API `getFile` endpoint and is subject to Telegram's file-size and availability limits. `MAX_FILE_BYTES` defaults to 20 MB.
-- `/help` shows both upload formats.
+- `/start` sends a welcome image card explaining what the bot is used for (and planned future use) with inline buttons to Anime Library, the feed/downloads page, Series, Movies, Collections, and (owner only) the admin dashboard. Visitors in a private chat also get the welcome card on `/help`.
+- Owner `/help` shows both upload formats and every command.
 
 ### B. Public downloads (stored on the bot disk)
 
@@ -224,7 +225,7 @@ heroku config:set WEBHOOK_URL="https://your-app.herokuapp.com/telegram/webhook"
 
 Anime Library integration page (separate backend): `telegram-feed.html` at project root. Set `<body data-bot-base="https://your-bot.example.com">` or append `?bot=https://your-bot.example.com`. It fetches `/library.json` for the episode library and `/data.json` for grouped downloads, listens on `WS /ws` + `GET /events`, and reads `/bot.json` to show an **Upload via Telegram** button when the bot username is available. No token frontend. Only owned/permitted files.
 
-The bot replies to `/start` or `/help` with both upload formats. An owner can also open the bot from the **Upload via Telegram** button, then send episode captions (`Title | 1 | 720p`) or downloads with a `store` caption.
+`/start` in a private chat replies with a welcome image card (`assets/welcome.png`) that lists what the bot is used for and its future use, plus inline buttons for the site, feed/downloads, Series, Movies, Collections, and the admin dashboard (owner only). Non-owner `/help` also returns the welcome card; the owner's `/help` returns the full command guide. An owner can open the bot from the **Upload via Telegram** button, then send episode captions (`Title | 1 | 720p`) or downloads with a `store` caption.
 
 CORS note: serve `telegram-feed.html` from same origin as bot, or add CORS headers to bot for cross-origin `fetch`/`EventSource`/`WebSocket`. Streaming and downloads are served by the bot origin.
 

@@ -86,6 +86,10 @@ const PUBLIC_BASE_URL = stripTrailingSlash(
     `http://localhost:${PORT}`
 );
 const WEBHOOK_URL = stripTrailingSlash(process.env.WEBHOOK_URL || `${PUBLIC_BASE_URL}${WEBHOOK_PATH}`);
+const SITE_BASE = stripTrailingSlash(
+  process.env.ANIME_SITE_URL || "https://blackdevil320-art.github.io/anime-library-v2"
+);
+const WELCOME_IMAGE_PATH = path.join(__dirname, "assets", "welcome.png");
 
 const CORS_ORIGIN = SETTINGS.corsOrigin || process.env.CORS_ORIGIN || "*";
 let BOT_USERNAME = String(process.env.BOT_USERNAME || "").replace(/^@/, "").trim();
@@ -471,9 +475,9 @@ function isStoreCaption(caption) {
 }
 
 function helpText() {
-  return `Telegram uploader\n\n` +
-    `Commands:\n` +
-    `/start, /help - this help\n` +
+  return `Anime Library Bot — owner guide\n\n` +
+    `/start - welcome card with site buttons\n` +
+    `/help - this guide\n` +
     `/add Title | genres | year | synopsis - add a title\n` +
     `/add_post ... - alias of /add\n` +
     `/list - list titles\n` +
@@ -565,6 +569,81 @@ async function downloadTelegramFile(fileId) {
 
 async function sendMessage(chatId, text) {
   return tgApi("sendMessage", { chat_id: chatId, text, disable_web_page_preview: true });
+}
+
+function publicFeedUrl() {
+  const isLocal = /^https?:\/\/(?:localhost|127\.0\.0\.1)(?::\d+)?$/i.test(PUBLIC_BASE_URL);
+  return isLocal
+    ? `${SITE_BASE}/telegram-feed.html`
+    : `${SITE_BASE}/telegram-feed.html?bot=${encodeURIComponent(PUBLIC_BASE_URL)}`;
+}
+
+function welcomeCaption(isOwnerChat) {
+  const heading = isOwnerChat
+    ? "<b>Anime Library Bot — Owner</b> 🎬"
+    : "<b>Anime Library Bot</b> 🎬";
+  const footer = isOwnerChat
+    ? "Send /help for all commands and upload syntax. Only upload content you own or have permission to distribute."
+    : "Tap a button below to open Anime Library. Only upload content you own or have permission to distribute.";
+  return `${heading}\n\n` +
+    `A Telegram-powered anime library. The owner uploads owned or permitted episodes once, and the website streams or serves them to everyone.\n\n` +
+    `<b>What this bot is used for</b>\n` +
+    `• Owner-only uploads to the episode library (up to 2 GB)\n` +
+    `• Public Watch &amp; Download links on the Anime Library site\n` +
+    `• Keeping the website library in sync with Telegram\n\n` +
+    `<b>Future use</b>\n` +
+    `• A growing catalog of series, movies &amp; collections\n` +
+    `• More episodes and qualities added from Telegram\n` +
+    `• Faster, easier sharing as the library grows\n\n` +
+    footer;
+}
+
+function welcomeKeyboard(isOwnerChat) {
+  const rows = [
+    [
+      { text: "🌐 Anime Library", url: `${SITE_BASE}/` },
+      { text: "⬇️ Feed & Downloads", url: publicFeedUrl() },
+    ],
+    [
+      { text: "🎬 Series", url: `${SITE_BASE}/series.html` },
+      { text: "🎞️ Movies", url: `${SITE_BASE}/movies.html` },
+      { text: "🔥 Collections", url: `${SITE_BASE}/collections.html` },
+    ],
+  ];
+  if (isOwnerChat) {
+    rows.push([{ text: "🛠 Admin dashboard", url: `${PUBLIC_BASE_URL}/admin` }]);
+  }
+  return { inline_keyboard: rows };
+}
+
+let welcomePhotoCache = null;
+async function sendWelcome(chatId, { owner = false } = {}) {
+  const caption = welcomeCaption(owner);
+  const reply_markup = welcomeKeyboard(owner);
+  try {
+    if (!welcomePhotoCache) welcomePhotoCache = await readFile(WELCOME_IMAGE_PATH);
+    const form = new FormData();
+    form.append("chat_id", String(chatId));
+    form.append("photo", new Blob([welcomePhotoCache], { type: "image/png" }), "anime-library.png");
+    form.append("caption", caption);
+    form.append("parse_mode", "HTML");
+    form.append("reply_markup", JSON.stringify(reply_markup));
+    const response = await fetch(`${TG_API}/sendPhoto`, { method: "POST", body: form });
+    const data = await response.json().catch(() => null);
+    if (!response.ok || !data?.ok) {
+      throw new Error(data?.description || `Telegram sendPhoto failed (${response.status})`);
+    }
+    return data.result;
+  } catch (error) {
+    console.error(`Welcome photo failed, falling back to text: ${error.message}`);
+    return tgApi("sendMessage", {
+      chat_id: chatId,
+      text: caption,
+      parse_mode: "HTML",
+      disable_web_page_preview: true,
+      reply_markup,
+    });
+  }
 }
 
 async function loadBotIdentity() {
@@ -1345,18 +1424,28 @@ async function handleUpdate(update) {
   const chatId = message.chat?.id;
 
   try {
-    if (!isOwner(message)) return; // private upload: owner only
+    const caption = captionOf(message);
+    if (!isOwner(message)) {
+      // Public visitors can open the welcome card; uploads stay owner-only.
+      if (message?.chat?.type === "private" && /^\/(?:start|help)(?:@\w+)?\b/i.test(caption)) {
+        await sendWelcome(chatId, { owner: false });
+      }
+      return;
+    }
 
     if (message.media_group_id) {
       bufferMediaGroup(message, chatId);
       return;
     }
 
-    const caption = captionOf(message);
     if (/^\/(?:start|help)(?:@\w+)?\b/i.test(caption)) {
       const startArg = commandArg(caption, "start");
       if (/^up_/i.test(startArg)) {
         await beginUpload(chatId, startArg.slice(3));
+        return;
+      }
+      if (/^\/start(?:@\w+)?\b/i.test(caption)) {
+        await sendWelcome(chatId, { owner: true });
         return;
       }
       await sendMessage(chatId, helpText());
@@ -1881,7 +1970,7 @@ server.on("upgrade", (req, socket) => {
 /* ---------------- Startup ---------------- */
 async function setupCommands() {
   const commands = [
-    { command: "start", description: "Start the bot" },
+    { command: "start", description: "Welcome card and site buttons" },
     { command: "help", description: "Show all commands and upload help" },
     { command: "add", description: "Add a title: Title | genres | year | synopsis" },
     { command: "add_post", description: "Add a title (alias of /add)" },
