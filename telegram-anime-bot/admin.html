@@ -243,6 +243,40 @@
     .stats dt { color: var(--muted); font-size: 12px; }
     .stats dd { margin: 0; font-weight: 800; font-size: 13px; }
 
+    .library-tools { margin-top: 18px; }
+
+    .library-tools__head {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+
+    .library-tools__head .hint { margin-top: 6px; }
+
+    .library-tools__list { display: grid; gap: 10px; margin-top: 14px; }
+
+    .show-row {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      padding: 12px 14px;
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      background: rgba(255, 255, 255, 0.02);
+    }
+
+    .show-row__main { flex: 1; min-width: 0; }
+    .show-row__title { font-size: 14px; font-weight: 800; }
+    .show-row__meta { margin-top: 3px; color: var(--muted); font-size: 12px; line-height: 1.5; }
+    .show-row__upload { width: auto; margin: 0; flex: none; padding: 9px 13px; }
+
+    @media (max-width: 560px) {
+      .show-row { align-items: stretch; flex-direction: column; }
+      .show-row__upload { width: 100%; }
+    }
+
     footer {
       margin-top: 22px;
       color: #6b7c9d;
@@ -356,6 +390,23 @@
           <a class="ghost link" href="https://blackdevil320-art.github.io/anime-library-v2/telegram-feed.html" target="_blank" rel="noopener">Open site feed</a>
         </aside>
       </div>
+
+      <section class="card library-tools">
+        <div class="library-tools__head">
+          <div>
+            <p class="eyebrow">Episode library</p>
+            <h2>Upload episodes</h2>
+          </div>
+          <span id="library-count" class="hint"></span>
+        </div>
+        <p class="muted">
+          Each button opens Telegram with that title preselected. Send the video or document with caption
+          <code>episode | quality</code> (for example <code>1 | 1080p</code>). Only the owner account can upload.
+        </p>
+        <div id="admin-library" class="library-tools__list">
+          <p class="hint">Loading...</p>
+        </div>
+      </section>
     </section>
 
     <footer>Keep this admin URL and key private. <span id="origin-label"></span></footer>
@@ -370,6 +421,13 @@
       function message(element, text, kind) {
         element.textContent = text || "";
         element.className = "msg" + (kind ? ` ${kind}` : "");
+      }
+
+      function escapeHtml(value) {
+        return String(value ?? "").replace(
+          /[&<>"']/g,
+          (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char]
+        );
       }
 
       async function api(path, options = {}) {
@@ -442,6 +500,7 @@
           ? "Polling Telegram and serving the public feed."
           : "Add the bot token and owner ID below to start the bot.";
         await loadStatus();
+        await loadLibrary();
       }
 
       async function loadStatus() {
@@ -455,6 +514,47 @@
         pill.className = "pill " + (status.configured ? "ok" : "warn");
         $("feed-link").href = `${location.origin}/`;
         $("origin-label").textContent = location.host;
+      }
+
+      async function loadLibrary() {
+        const data = await api("/admin/api/library");
+        const shows = Array.isArray(data.shows) ? data.shows : [];
+        const username = data.botUsername || "";
+        $("library-count").textContent = `${shows.length} title${shows.length === 1 ? "" : "s"}`;
+
+        if (!shows.length) {
+          $("admin-library").innerHTML =
+            '<p class="hint">No titles yet. Add one in Telegram with <code>/add Title | genres | year | synopsis</code>.</p>';
+          return;
+        }
+
+        $("admin-library").innerHTML = shows
+          .map((show) => {
+            const meta = [
+              show.year,
+              `${show.episodeCount || 0} episode${show.episodeCount === 1 ? "" : "s"}`,
+              ...(Array.isArray(show.qualities) ? show.qualities : []),
+            ]
+              .filter(Boolean)
+              .join(" · ");
+            const payload = `up_${show.slug}`;
+            const uploadLink =
+              username && payload.length <= 64
+                ? `https://t.me/${encodeURIComponent(username)}?start=${encodeURIComponent(payload)}`
+                : "";
+            return `<div class="show-row">
+              <div class="show-row__main">
+                <div class="show-row__title">${escapeHtml(show.title)}</div>
+                <div class="show-row__meta">${escapeHtml(meta)}</div>
+              </div>
+              ${
+                uploadLink
+                  ? `<a class="primary link show-row__upload" href="${uploadLink}" target="_blank" rel="noopener">Upload episode</a>`
+                  : `<span class="hint">Use <code>/upload ${escapeHtml(show.slug)}</code> in Telegram</span>`
+              }
+            </div>`;
+          })
+          .join("");
       }
 
       async function saveSettings(event) {

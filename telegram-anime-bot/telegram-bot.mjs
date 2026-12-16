@@ -13,6 +13,7 @@ import {
   groupItems,
   groupKeyOf,
   LIBRARY_QUALITIES,
+  normalizeQuality,
   parseEpisodeCaption,
   parseStoreCaption,
   qualityRank,
@@ -67,6 +68,8 @@ const BOT_MODE = (process.env.BOT_MODE || "webhook").toLowerCase();
 const PORT = Number(process.env.PORT || 10000);
 const STORE_CAPTION = (process.env.STORE_CAPTION || "store").toLowerCase();
 const MAX_FILE_BYTES = Number(process.env.MAX_FILE_BYTES || 20 * 1024 * 1024);
+// The "store ..." download flow keeps a local copy in memory, so it stays small.
+const MAX_STORED_FILE_BYTES = Number(process.env.MAX_STORED_FILE_BYTES || 100 * 1024 * 1024);
 const MEDIA_GROUP_DELAY_MS = Math.max(300, Number(process.env.MEDIA_GROUP_DELAY_MS) || 1500);
 
 const UPLOAD_DIR = path.resolve(process.env.UPLOAD_DIR || path.join(__dirname, "data", "uploads"));
@@ -328,6 +331,29 @@ async function adminStatus() {
   };
 }
 
+function adminLibraryView(library) {
+  const shows = Object.entries(library.shows || {})
+    .map(([slug, show]) => {
+      const numbers = episodeNumbers(library, { ...show, slug });
+      const qualities = [
+        ...new Set(
+          numbers.flatMap((number) =>
+            Object.keys(library.episodes?.[slug]?.[String(number)] || {})
+          )
+        ),
+      ].sort((a, b) => qualityRank(b) - qualityRank(a));
+      return {
+        slug,
+        title: show.title || slug,
+        year: show.year || "",
+        episodeCount: numbers.length,
+        qualities,
+      };
+    })
+    .sort((a, b) => a.title.localeCompare(b.title));
+  return { shows, botUsername: BOT_USERNAME };
+}
+
 async function handleAdmin(req, res, pathname) {
   try {
     if (req.method === "GET" && (pathname === "/admin" || pathname === "/admin/")) {
@@ -368,6 +394,10 @@ async function handleAdmin(req, res, pathname) {
     }
     if (req.method === "GET" && pathname === "/admin/api/status") {
       return sendJson(res, 200, await adminStatus());
+    }
+    if (req.method === "GET" && pathname === "/admin/api/library") {
+      const library = await readLibrary();
+      return sendJson(res, 200, adminLibraryView(library));
     }
     if (req.method === "POST" && pathname === "/admin/api/test") {
       const body = await readJsonBody(req);
@@ -437,6 +467,8 @@ function helpText() {
     `/add_post ... - alias of /add\n` +
     `/list - list titles\n` +
     `/episodes Title - episodes and watch links\n` +
+    `/upload <slug> - set an episode upload target\n` +
+    `/done - clear the upload target\n` +
     `/search query - search library + downloads\n` +
     `/downloads - latest public downloads\n` +
     `/stats - library and download counts\n` +
@@ -502,11 +534,21 @@ async function tgApi(method, payload) {
 async function downloadTelegramFile(fileId) {
   const info = await tgApi("getFile", { file_id: fileId });
   if (!info?.file_path) throw new Error("Telegram did not return a file_path.");
+  // A local Bot API server (--local) returns an absolute path on this disk.
+  if (path.isAbsolute(info.file_path)) {
+    const buffer = await readFile(info.file_path);
+    if (buffer.length > MAX_STORED_FILE_BYTES) {
+      throw new Error(`File too large for the local store (max ${MAX_STORED_FILE_BYTES} bytes).`);
+    }
+    return { buffer, remotePath: path.basename(info.file_path) };
+  }
   // The bot token is used only server-side here; it is never sent to clients.
   const response = await fetch(`${TG_FILE_API}/${info.file_path}`);
   if (!response.ok) throw new Error(`Downloading from Telegram failed (${response.status}).`);
   const buffer = Buffer.from(await response.arrayBuffer());
-  if (buffer.length > MAX_FILE_BYTES) throw new Error(`File too large (max ${MAX_FILE_BYTES} bytes).`);
+  if (buffer.length > MAX_STORED_FILE_BYTES) {
+    throw new Error(`File too large for the local store (max ${MAX_STORED_FILE_BYTES} bytes).`);
+  }
   return { buffer, remotePath: info.file_path };
 }
 
@@ -924,6 +966,62 @@ async function showTelegramIds(chatId, message) {
   await sendMessage(chatId, `Chat ID: ${chatId}\nYour user ID: ${userId}\nOwner ID: ${OWNER_ID}`);
 }
 
+function pendingUploadFor(chatId) {
+  const key = String(chatId);
+  const pending = pendingUploadPrompt.get(key);
+  if (!pending) return null;
+  if (pending.expiresAt <= Date.now()) {
+    pendingUploadPrompt.delete(key);
+    return null;
+  }
+  return pending;
+}
+
+function parsePendingEpisodeCaption(caption, pending) {
+  if (!pending) return null;
+  const parts = String(caption || "").split("|").map((part) => part.trim());
+  if (parts.length !== 2) return null;
+
+  const [episodeText, qualityText] = parts;
+  const episode = Number(episodeText);
+  if (!Number.isInteger(episode) || episode < 1 || episode > 5000) return null;
+
+  const quality = normalizeQuality(qualityText);
+  if (!LIBRARY_QUALITIES.includes(quality)) return null;
+  return { title: pending.title, slug: pending.slug, episode, quality };
+}
+
+async function beginUpload(chatId, rawSlug) {
+  const slug = String(rawSlug || "").trim().toLowerCase();
+  if (!slug) {
+    await sendMessage(chatId, "Usage: /upload <slug>\nUse /list to see title slugs.");
+    return;
+  }
+
+  const library = await readLibrary();
+  const show = library.shows?.[slug];
+  if (!show) {
+    await sendMessage(chatId, `No title with slug "${slug}". Use /list to see the titles.`);
+    return;
+  }
+
+  pendingUploadPrompt.set(String(chatId), {
+    slug,
+    title: show.title || slug,
+    expiresAt: Date.now() + PENDING_UPLOAD_MS,
+  });
+
+  await sendMessage(
+    chatId,
+    `Upload mode: ${show.title || slug}\n\n` +
+      `Send the episode as a video or document with caption:\n` +
+      `<episode> | <quality>\n` +
+      `Example: 1 | 1080p\n\n` +
+      `Qualities: ${LIBRARY_QUALITIES.join(", ")}\n` +
+      `Send /done when finished.`
+  );
+}
+
 async function storeEpisode(chatId, message, episode) {
   const file = extractFile(message);
   if (!file || (!message.video && !message.document)) {
@@ -1096,10 +1194,13 @@ ${uploadCallout}
 }
 
 async function storeFile(message, file, caption) {
-  const { buffer, remotePath } = await downloadTelegramFile(file.fileId);
   const declaredSize = Number(file.size || 0);
-  if (declaredSize > MAX_FILE_BYTES || buffer.length > MAX_FILE_BYTES) {
-    throw new Error(`File too large (max ${MAX_FILE_BYTES} bytes).`);
+  if (declaredSize > MAX_STORED_FILE_BYTES) {
+    throw new Error(`File too large for the local store (max ${formatBytes(MAX_STORED_FILE_BYTES)}).`);
+  }
+  const { buffer, remotePath } = await downloadTelegramFile(file.fileId);
+  if (buffer.length > MAX_STORED_FILE_BYTES) {
+    throw new Error(`File too large for the local store (max ${formatBytes(MAX_STORED_FILE_BYTES)}).`);
   }
 
   const id = randomUUID();
@@ -1142,6 +1243,10 @@ async function storeFile(message, file, caption) {
 
 /* ---------------- Telegram albums (media groups) ---------------- */
 const pendingMediaGroups = new Map();
+
+/* /admin -> "Upload episode" sets a per-chat upload target for the next files. */
+const pendingUploadPrompt = new Map();
+const PENDING_UPLOAD_MS = 60 * 60 * 1000;
 
 function bufferMediaGroup(message, chatId) {
   const groupId = String(message.media_group_id);
@@ -1238,6 +1343,11 @@ async function handleUpdate(update) {
 
     const caption = captionOf(message);
     if (/^\/(?:start|help)(?:@\w+)?\b/i.test(caption)) {
+      const startArg = commandArg(caption, "start");
+      if (/^up_/i.test(startArg)) {
+        await beginUpload(chatId, startArg.slice(3));
+        return;
+      }
       await sendMessage(chatId, helpText());
       return;
     }
@@ -1273,18 +1383,33 @@ async function handleUpdate(update) {
       await showTelegramIds(chatId, message);
       return;
     }
+    if (/^\/upload(?:@\w+)?\b/i.test(caption)) {
+      await beginUpload(chatId, commandArg(caption, "upload"));
+      return;
+    }
+    if (/^\/(?:done|cancel)(?:@\w+)?\b/i.test(caption)) {
+      pendingUploadPrompt.delete(String(chatId));
+      await sendMessage(chatId, "Upload mode cleared.");
+      return;
+    }
     if (!isStoreCaption(caption)) {
-      // Episode uploads: "Title | 1 | 720p"
-      const episode = parseEpisodeCaption(caption);
+      // Episode uploads: "Title | 1 | 720p", or "1 | 720p" after /upload.
+      const pending = pendingUploadFor(chatId);
+      const episode = parseEpisodeCaption(caption) || parsePendingEpisodeCaption(caption, pending);
       if (episode) {
         await storeEpisode(chatId, message, episode);
+        if (pending && episode.slug === pending.slug) {
+          pending.expiresAt = Date.now() + PENDING_UPLOAD_MS;
+        }
         return;
       }
       // Only respond to unparseable messages that actually contain a file.
       if (message.video || message.document) {
         await sendMessage(
           chatId,
-          `Caption format for the episode library:\nTitle | episode | quality\nExample: Naruto | 1 | 720p\n\nOr use "${STORE_CAPTION} Title | 1080p | Japanese" for a download.`
+          pending
+            ? `Upload mode: ${pending.title}\nCaption: <episode> | <quality>\nExample: 1 | 1080p\nSend /done when finished.`
+            : `Caption format for the episode library:\nTitle | episode | quality\nExample: Naruto | 1 | 720p\n\nOr use "${STORE_CAPTION} Title | 1080p | Japanese" for a download.`
         );
       }
       return;
@@ -1379,6 +1504,67 @@ function libraryMedia(library, slug, episodeNumber, quality) {
   return { show, media };
 }
 
+async function serveLocalFile(req, res, filePath, { download, contentType, downloadName } = {}) {
+  try {
+    const s = await stat(filePath);
+    if (!s.isFile()) return send(res, 404, "Not found");
+    const total = s.size;
+    const headers = {
+      "Content-Type": contentType || "application/octet-stream",
+      "X-Content-Type-Options": "nosniff",
+      "Access-Control-Allow-Origin": CORS_ORIGIN,
+      "Accept-Ranges": "bytes",
+      "Cache-Control": "private, max-age=0, must-revalidate",
+    };
+    if (download) headers["Content-Disposition"] = contentDisposition(downloadName || path.basename(filePath));
+
+    const match = /^bytes=(\d*)-(\d*)$/.exec(String(req.headers.range || "").trim());
+    if (match) {
+      let start = match[1] ? Number(match[1]) : NaN;
+      let end = match[2] ? Number(match[2]) : NaN;
+      if (!Number.isFinite(start) && Number.isFinite(end)) {
+        start = Math.max(0, total - end);
+        end = total - 1;
+      } else {
+        if (!Number.isFinite(start)) start = 0;
+        if (!Number.isFinite(end)) end = total - 1;
+      }
+      if (start < 0 || start >= total || end < start) {
+        res.writeHead(416, {
+          "Content-Range": `bytes */${total}`,
+          "Access-Control-Allow-Origin": CORS_ORIGIN,
+        });
+        res.end();
+        return;
+      }
+      end = Math.min(end, total - 1);
+      headers["Content-Range"] = `bytes ${start}-${end}/${total}`;
+      headers["Content-Length"] = end - start + 1;
+      res.writeHead(206, headers);
+      if (req.method === "HEAD") {
+        res.end();
+        return;
+      }
+      const stream = createReadStream(filePath, { start, end });
+      stream.on("error", () => res.destroy());
+      stream.pipe(res);
+      return;
+    }
+
+    headers["Content-Length"] = total;
+    res.writeHead(200, headers);
+    if (req.method === "HEAD") {
+      res.end();
+      return;
+    }
+    const stream = createReadStream(filePath);
+    stream.on("error", () => res.destroy());
+    stream.pipe(res);
+  } catch {
+    send(res, 404, "Not found");
+  }
+}
+
 async function proxyTelegramMedia(req, res, { fileId, mime, downloadName, download }) {
   let info;
   try {
@@ -1388,6 +1574,10 @@ async function proxyTelegramMedia(req, res, { fileId, mime, downloadName, downlo
     return send(res, 502, "Could not reach Telegram.");
   }
   if (!info?.file_path) return send(res, 404, "Not found");
+  // A local Bot API server (--local) returns an absolute path instead of a URL.
+  if (path.isAbsolute(info.file_path)) {
+    return serveLocalFile(req, res, info.file_path, { download, contentType: mime, downloadName });
+  }
 
   const headers = {};
   const range = String(req.headers.range || "").trim();
